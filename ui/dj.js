@@ -60,7 +60,7 @@ function say(text) {
   let started
   // Only undo our own change: the listener may have moved the slider meanwhile.
   const back = () => { if (started && S.volume === low) volume(full); started = false }
-  u.onstart = () => { started = true; volume(low) }
+  u.onstart = () => { started = true; volume(low, false) }
   u.onend = u.onerror = back
   setTimeout(back, 15e3)
   speechSynthesis.speak(u)

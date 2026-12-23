@@ -35,7 +35,7 @@ impl Config {
 async fn status(sp: State<'_, Spotify>, cfg: State<'_, Config>) -> Result<Value, ()> {
     let (client_id, logged_in) = sp.status().await;
     let s = cfg.get();
-    Ok(json!({"client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "tray": s.tray, "eq": s.eq, "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
+    Ok(json!({"client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "eq": s.eq, "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
 }
 
 #[tauri::command]
@@ -105,6 +105,12 @@ async fn player_options(p: State<'_, Soloist>, cfg: State<'_, Config>, normaliza
 #[tauri::command]
 fn set_tray(cfg: State<'_, Config>, on: bool) -> Result<(), String> {
     cfg.set(Settings { tray: on, ..cfg.get() })
+}
+
+/// Only remembers it for the next start; Soloist is told by a command.
+#[tauri::command]
+fn save_volume(cfg: State<'_, Config>, volume: u8) -> Result<(), String> {
+    cfg.set(Settings { volume: Some(volume.min(100)), ..cfg.get() })
 }
 
 /// Heard at once; `save` when the slider is let go.
@@ -351,7 +357,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_eq, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
+            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, save_volume, set_eq, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")

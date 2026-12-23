@@ -3,7 +3,7 @@ import './glass.js'
 import { lyricsPage } from './lyrics.js'
 import { look, loadTheme, themePage, turnPage, gallery, opt, group, flip, choose } from './theme.js'
 import { djPage, djName } from './dj.js'
-import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, expired, setSignedIn, loadQueue } from './player.js'
+import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, rememberVolume, expired, setSignedIn, loadQueue } from './player.js'
 
 let me = {}
 const page = $('#page')
@@ -541,9 +541,11 @@ addEventListener('library', shelf)
 
 // ---- navigation
 const win = window.__TAURI__.window.getCurrentWindow()
-let visit = 0
+let visit = 0, here
+const spots = new Map() // how far each visited page was scrolled, for Back and Forward
 async function route() {
   const mine = ++visit
+  if (here && page.ariaBusy !== 'true') spots.set(here, page.scrollTop)
   const [name = 'home', ...args] = location.hash.slice(2).split('/').filter(Boolean).map(decodeURIComponent)
   document.querySelectorAll('nav a, #places a').forEach(a => { const [, to, sub] = a.hash.split('/'); a.ariaCurrent = to === name && (to !== 'library' || sub === args[0]) ? 'page' : null })
   if (name === 'search' && document.activeElement !== $('#q')) $('#q').value = args[1] ?? ''
@@ -559,9 +561,13 @@ async function route() {
   if (mine !== visit) return
   page.ariaBusy = null
   page.replaceChildren(...kids.flat().filter(Boolean))
-  page.scrollTop = 0
+  if (!history.state) history.replaceState(crypto.randomUUID(), '')
+  here = history.state
+  const spot = page.scrollTop = spots.get(here) ?? 0
   turnPage(page)
   if (name === 'settings' && args[0]) document.getElementById('set-' + args[0])?.scrollIntoView()
+  // Lists fill in after the page is shown.
+  for (let i = 0; i < 20 && mine === visit && page.scrollTop < spot - 2; i++) { await new Promise(r => setTimeout(r, 50)); if (mine === visit) page.scrollTop = spot }
 }
 addEventListener('hashchange', route)
 let freshen
@@ -635,6 +641,7 @@ look({})
 invoke('ready_to_show')
 loadTheme().catch(() => {}) // a theme without its files still works
 const st = await invoke('status')
+rememberVolume(st.volume)
 if (st.key) act(startEngine)()
 if (st.logged_in) try { await begin() } catch (e) { if (e.status !== 401) page.replaceChildren(empty(e.message ?? String(e), h('button.quiet', { onclick: act(begin) }, 'Try again'))) }
 if (!st.logged_in || localStorage.setup !== 'done') act(setup)()

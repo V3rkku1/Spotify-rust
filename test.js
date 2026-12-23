@@ -18,6 +18,7 @@ function fake() {
     if (at == '/me/library/contains') return u.searchParams.get('uris').split(',').map(x => saved.has(x))
     if (at == '/me/library') { saved[method == 'PUT' ? 'add' : 'delete'](u.searchParams.get('uris')); return null }
     if (at == '/me/player') return null
+    if (at == "/me/player/play" && window.refuse) { window.refuse = 0; throw { status: 404, message: "Device not found" } }
     if (at == '/me/player/devices') return { devices: [{ id: 'dev1', name: 'Kaiku' }] }
     if (at == '/me/player/recently-played') return { items: range(12, i => ({ track: track(i), played_at: '2026-12-20T18:00:00Z' })) }
     if (at.startsWith('/me/top/artists')) return { items: A }
@@ -39,7 +40,7 @@ function fake() {
   window.spoken = []
   window.SpeechSynthesisUtterance = function (t) { this.text = t }
   Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => [{ name: 'Test voice', localService: true, default: true }], cancel() {}, addEventListener() {}, speak(u) { spoken.push(u.text); u.onstart(); setTimeout(() => u.onend(), 150) } } })
-  window.fire = (name, payload) => on[name]?.forEach(f => f({ payload }))
+  window.fire = (name, payload) => (window.active ||= !!payload.is_active, on[name]?.forEach(f => f({ payload })))
   window.entity = i => { const t = track(i); return { uri: t.uri, entity_type: 'track', decorations: { identity: { name: t.name }, playback: { duration_ms: t.duration_ms, content_ratings: [] }, visual_identity: { cover: [{ url: t.album.images[0].url, size: 'large' }] }, parent: { entity: { uri: t.album.uri, decorations: { identity: { name: t.album.name } } } }, creators: [{ entity: { uri: t.artists[0].uri, decorations: { identity: { name: t.artists[0].name } } } }] } } }
   let logged = !location.search.includes('out')
   if (logged) localStorage.setup = 'done'
@@ -48,7 +49,9 @@ function fake() {
     event: { listen: async (n, f) => { (on[n] ??= []).push(f) } },
     core: { invoke: async (cmd, a) => {
       calls.push([cmd, structuredClone(a)])
-      if (cmd == 'status') return { client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows' }
+      if (cmd == 'player_start' && !location.search.includes('out')) setTimeout(() => { fire('player', { type: 'engine', state: 'running' }); setTimeout(() => fire('player', { type: 'auth_state', logged_in: true, is_active: !!window.active, device_name: 'Kaiku' }), 700) }, 100)
+      if (cmd == 'save_volume') localStorage.fakeVolume = a.volume
+      if (cmd == 'status') return { volume: localStorage.fakeVolume && +localStorage.fakeVolume, client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows' }
       if (cmd == 'lyrics') return a.title === 'Tin Roof' ? { synced: null, plain: 'Plain words' } : { synced: '[00:01.00]Boats go home\n[00:03.00]under paper light\n[00:06.00]\n[01:30.00]we wait for morning\n[01:40.00]by the water', plain: 'x' }
       if (cmd == 'copied_id') return window.clip ?? null
       if (cmd == 'save_theme') return 'C:\\Users\\x\\Downloads\\Kaiku ' + a.name + '.kaikutheme'
@@ -84,8 +87,8 @@ function fake() {
   const test = async (name, fn) => { try { await fn(); console.log('ok  ', name) } catch (e) { console.log('FAIL', name, '\n', e.message); process.exitCode = 1 } }
 
   const p = await open()
-  await test('home, and play picks the paired computer', async () => {
-    await p.waitForSelector('.card')
+  await test('home, and play waits for the player, then picks the paired computer', async () => {
+    await p.waitForSelector('.card'); assert.match(await p.textContent('#device'), /Starting/)
     await p.hover('.card'); await p.click('.card .go')
     await p.waitForFunction(() => window.calls.some(c => c[1]?.path?.startsWith('/me/player/play?')))
     assert.equal((await last(p, '/me/player/play'))[1].path, '/me/player/play?device_id=dev1')
@@ -218,7 +221,7 @@ function fake() {
     await p.setInputFiles('.opt:has-text("Sticker picture") input', { name: 'a.png', mimeType: 'image/png', buffer: png }); await p.waitForSelector('#sticker img', { state: 'attached' })
     await p.click('[role=tab] >> text=Sounds'); await p.waitForSelector('text=Your own sounds')
     await p.click('[role=tab] >> text=Code'); await p.fill('#maker textarea', '.card{rotate:3deg}#nope{'); await p.click('[role=tab] >> text=Themes')
-    await p.fill('#maker form input', 'Mine'); await p.click('text=Save theme'); await p.click('[aria-label="Share Mine"]')
+    await p.click('text=Save theme'); await p.fill('#dlg input', 'Mine'); await p.click('#dlg .solid'); await p.click('[aria-label="Share Mine"]')
     await p.waitForFunction(() => calls.some(c => c[0] === 'save_theme')); const data = (await last(p, 'save_theme'))[1].data, t = JSON.parse(data)
     assert(t.files.image && t.files.sticker && t.look.css.includes('3deg'))
     await p.keyboard.press('Control+Shift+R'); await p.waitForFunction(() => document.documentElement.dataset.frame === 'glass' && !document.querySelector('#sticker img') && !JSON.parse(localStorage.prefs).css)
@@ -302,6 +305,37 @@ function fake() {
     await go(p, '#/theme/layout', 'text=Sidebar width'); await p.uncheck(sw('Sidebar', 'Whole sidebar')); assert(await p.isHidden('#side')); assert(await p.isVisible('nav > a >> text=Home')); assert(await p.evaluate(() => document.querySelector('#page').offsetWidth > 700)); await p.check(sw('Sidebar', 'Whole sidebar')); assert(await p.isVisible('#side'))
     await go(p, '#/theme/themes', '.looks'); await p.click('.looks >> text=Minimal light'); await p.waitForTimeout(100); await go(p, '#/home', '.card'); await p.waitForTimeout(shots ? 700 : 0); await shot(p, 'home-minlight')
     await p.keyboard.press('Control+Shift+R'); await p.waitForFunction(() => document.documentElement.dataset.frame === 'glass'); assert(await p.isVisible('#places .to-orb'))
+  })
+  await test('theme maker: undo, reset a tab, color pairs, match the song', async () => {
+    const pref = k => p.evaluate(k => JSON.parse(localStorage.prefs)[k], k)
+    await go(p, '#/theme/colors', '.pairs'); await p.click('.pairs [aria-label=Violet]'); assert.equal(await pref('accent'), '#a78bfa')
+    for (const v of ['70', '80', '90']) await p.fill('.slide:has-text("Darkness") input', v)
+    await p.click('#undo'); assert.deepEqual([await pref('dark'), await pref('accent')], [65, '#a78bfa'])
+    await p.check('.opt:has-text("Match the song") input'); await p.waitForSelector('.pairs', { state: 'detached' }); await shot(p, 'match')
+    assert.match(await p.evaluate(() => getComputedStyle(document.querySelector('.on, #play')).color + getComputedStyle(document.querySelector('.switch:checked')).backgroundColor), /oklch\(0\.76/)
+    await p.keyboard.press('Control+z'); await p.waitForSelector('.pairs'); await shot(p, 'colors')
+    await p.click('text=Reset this tab'); await p.waitForFunction(() => JSON.parse(localStorage.prefs).accent === '#ff7a59')
+  })
+  await test('back returns to the same place', async () => {
+    await go(p, '#/playlist/p0', '#page .track'); await p.evaluate(() => document.querySelector('#page').scrollTo(0, 900)); await go(p, '#/home', '.card'); assert.equal(await p.evaluate(() => document.querySelector('#page').scrollTop), 0)
+    await p.click('#back'); await p.waitForFunction(() => Math.abs(document.querySelector('#page').scrollTop - 900) < 3)
+  })
+  await test('restart: keeps the volume and the song, and Play goes on from there', async () => {
+    await p.evaluate(() => { fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(1), context: { uri: 'spotify:playlist:p0' }, position: { position_ms: 42000, timestamp_ms: Date.now(), speed: 0 }, volume: 62, options: { shuffle: false, repeat: 'off' } }) }); await p.waitForTimeout(900)
+    await p.fill('#vol', '17'); await p.waitForTimeout(450); await p.click('#mute'); await p.waitForTimeout(450); await go(p, '#/home', '.card'); await p.reload(); await p.waitForSelector('.card')
+    assert.equal(await p.inputValue('#vol'), '17'); assert.equal(await p.textContent('#title'), 'Slow Elevator'); assert.equal(await p.textContent('#pos'), '0:42')
+    await p.click('#play'); await p.waitForFunction(() => calls.some(c => c[1]?.path?.startsWith('/me/player/play?')))
+    assert.deepEqual((await last(p, '/me/player/play?'))[1], { method: 'PUT', path: '/me/player/play?device_id=dev1', body: { context_uri: 'spotify:playlist:p0', offset: { uri: 'spotify:track:t1' }, position_ms: 42000 }, jpeg: null })
+    // Spotify reports its own idea of the volume first: ours wins once, later changes elsewhere are followed.
+    const state = volume => p.evaluate(volume => fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(1), position: { position_ms: 42000, timestamp_ms: Date.now(), speed: 1 }, volume, options: { shuffle: false, repeat: 'off' } }), volume)
+    await state(40); assert.equal((await last(p, 'set_volume'))[1].cmd.volume, 17); assert.equal(await p.inputValue('#vol'), '17')
+    await p.waitForTimeout(900); await state(55); assert.equal(await p.inputValue('#vol'), '55')
+  })
+  await test('play wakes this computer when the device is gone', async () => {
+    const r = await open(); await r.waitForSelector('.card'); await r.waitForFunction(() => /This PC/.test(document.querySelector('#device').textContent))
+    await r.evaluate(() => { window.refuse = 1 }); await r.hover('.card'); await r.click('.card .go')
+    await r.waitForFunction(() => calls.some(c => c[1]?.cmd?.command === 'activate')); await r.evaluate(() => fire('player', { type: 'device_changed', is_active: true }))
+    await r.waitForFunction(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/play')).length === 2); assert.equal((await last(r, '/me/player/play'))[1].path, '/me/player/play'); await r.close()
   })
   const q = await open('?out')
   await test('setup: every step, errors, pairing', async () => {

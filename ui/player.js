@@ -20,7 +20,22 @@ function setItem(item) {
 }
 function setPos(p) { S.pos = p.position_ms; S.at = p.timestamp_ms; S.speed = p.speed }
 
-export async function startEngine(fresh = false) { await invoke('player_start', { fresh }) }
+let launching = false
+export async function startEngine(fresh = false) {
+  launching = true; engine.message = ''; changed()
+  try {
+    await invoke('player_start', { fresh })
+    // The old player's goodbye may arrive before the new one's first event.
+    if (engine.state === 'stopped' && !engine.message) engine.state = 'starting'
+  } finally { launching = false; changed() }
+}
+/** The player needs a few seconds after Kaiku opens. True while it's worth waiting for. */
+const coming = () => !engine.paired && (launching || engine.state === 'starting' || engine.state === 'running' && !!(localStorage.paired ?? localStorage.setup))
+const until = (ok, ms) => new Promise(done => {
+  const end = v => { removeEventListener('playing', check); clearTimeout(timer); done(v) }, check = () => { if (ok()) end(true) }
+  const timer = setTimeout(() => end(false), ms)
+  addEventListener('playing', check); check()
+})
 export const expired = () => /expired/.test(engine.message)
 let tries = 0, again, calm, renewed
 /** The player quit by itself: renew an expired one, restart a crashed one. True when there's something left to try. */
@@ -37,13 +52,14 @@ listen('player', ({ payload: e }) => {
       engine.state = e.state
       engine.message = e.message ?? ''
       clearTimeout(again); clearTimeout(calm)
-      if (e.state === 'running') calm = setTimeout(() => { tries = 0 }, 60e3)
-      if (e.state !== 'running') { engine.paired = false; if (S.local) { S.local = false; S.playing = false; S.speed = 0 } }
+      if (e.state === 'running') { restore = true; calm = setTimeout(() => { tries = 0 }, 60e3) }
+      if (e.state !== 'running') { engine.paired = false; if (S.local) Object.assign(S, { local: false, playing: false, speed: 0, device: null }) }
       if (e.message) { const more = recover(ran); if (!$('#dlg').open) toast(!more ? e.message : expired() ? 'Renewing the player…' : 'The player stopped. Restarting it…') }
       break
     case 'download': engine.message = `Downloading the player, ${Math.round(e.received / e.total * 100) || 0}%`; break
     case 'auth_state':
       engine.paired = e.logged_in
+      if (e.logged_in) localStorage.paired = 1
       engine.name = e.device_name
       S.local = e.logged_in && e.is_active
       if (S.local) { send({ command: 'get_state' }); send({ command: 'get_queue' }) }
@@ -55,6 +71,8 @@ listen('player', ({ payload: e }) => {
     case 'playback_state':
       S.local = e.is_active
       if (!e.is_active) break
+      if (restore && mine != null && e.volume !== mine) volume(mine)
+      restore = false
       setItem(e.item?.uri ? norm(e.item) : null)
       setPos(e.position)
       Object.assign(S, { playing: e.status === 'playing' || e.status === 'buffering', context: e.context?.uri, volume: settled() ? e.volume : S.volume, shuffle: e.options.shuffle, repeat: e.options.repeat, quality: e.audio_quality, device: engine.name })
@@ -94,7 +112,19 @@ export async function poll() {
   polling = setTimeout(poll, S.playing ? 10e3 : 30e3)
 }
 let signedIn = false
-export function setSignedIn(v) { signedIn = v; if (v) poll() }
+export function setSignedIn(v) {
+  signedIn = v
+  if (!v) return localStorage.removeItem('last')
+  if (!S.item && localStorage.last) {
+    const { item, context, pos } = JSON.parse(localStorage.last)
+    setItem(item); Object.assign(S, { context, pos, speed: 0 }); changed()
+  }
+  poll()
+}
+/** Remembers the song and place, so Play goes on from there after a restart. */
+const keepPlace = () => { if (S.item && signedIn) try { localStorage.last = JSON.stringify({ item: S.item, context: S.context, pos: position() }) } catch {} }
+addEventListener('playing', keepPlace)
+setInterval(() => { if (S.playing) keepPlace() }, 5000)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll() })
 
 export async function loadQueue() {
@@ -108,20 +138,42 @@ export const devices = async () => (await api('GET', '/me/player/devices')).devi
 /** '' when a device is already active, else a query naming the best one. */
 async function target(sep = '?') {
   if (S.local || S.device) return ''
+  if (coming()) {
+    toast('Starting the player…')
+    await until(() => !coming() || S.device, 30e3)
+    if (S.local || S.device) return ''
+    if (engine.state === 'running' && !engine.paired) localStorage.paired = '' // never paired after all: don't wait again
+    else if (coming()) throw new Error('The player is taking longer than usual. Try again in a moment.')
+  }
   const all = await devices()
   const d = all.find(d => d.is_active) ?? all.find(d => d.name === engine.name) ?? (engine.paired ? null : all.find(d => !d.is_restricted))
   // Soloist can drop off the Web API's list while idle; activating brings it back.
-  if (!d && engine.paired) { await send({ command: 'activate' }); return '' }
+  if (!d && engine.paired) { await wake(); return '' }
   if (!d) throw new Error(engine.state === 'running' && !engine.paired ? 'Finish setup first: Settings, Sound on this computer.' : 'No playback device. Set one up in Settings, or open Spotify on another device.')
   return `${sep}device_id=${d.id}`
 }
+/** Makes this computer the active device, and waits until it is. */
+const wake = async () => { await send({ command: 'activate' }); await until(() => S.local, 8e3) }
+/** Sends a play command. If the device is gone or not known to Spotify yet, wakes this computer and tries once more. */
+async function start(body) {
+  const to = await target()
+  try { await api('PUT', `/me/player/play${to}`, body) } catch (e) {
+    if (e?.status !== 404 || !engine.paired) throw e
+    S.device = null
+    await wake()
+    await api('PUT', '/me/player/play', body)
+  }
+}
+const idle = () => !S.local && !S.device && S.item
 const soon = () => { if (!S.local) setTimeout(poll, 600) }
 
 /** play({context, offset}) for albums and playlists; play({uris}) for loose tracks. */
-export async function play({ context, offset, uris, shuffle }) {
-  const to = await target()
+let asked = 0
+export async function play({ context, offset, uris, shuffle, from }) {
+  const mine = ++asked, to = await target()
+  if (mine !== asked) return // something else was picked while the player started
   if (shuffle != null) await api('PUT', `/me/player/shuffle?state=${shuffle}${to.replace('?', '&')}`).catch(() => {})
-  await api('PUT', `/me/player/play${to}`, context ? { context_uri: context, ...offset && { offset } } : { uris: uris.slice(0, 100) })
+  await start({ ...context ? { context_uri: context, ...offset && { offset } } : { uris: uris.slice(0, 100) }, ...from && { position_ms: Math.round(from) } })
   soon()
 }
 export async function queueAdd(uri) {
@@ -139,9 +191,12 @@ export async function pause() {
   await assume({ playing: false, pos: position(), at: Date.now(), speed: 0 }, () => S.local ? send({ command: 'pause' }) : api('PUT', '/me/player/pause'))
   soon()
 }
+const PLACES = /^spotify:(album|playlist):/ // only these can start at a given song
 export async function toggle() {
   if (S.playing) return pause()
-  const go = async () => S.local ? send({ command: 'play' }) : api('PUT', `/me/player/play${await target()}`)
+  // Nothing is active, as after a restart: go on with the song that's shown.
+  if (idle()) return play({ ...PLACES.test(S.context) ? { context: S.context, offset: { uri: S.item.uri } } : { uris: [S.item.uri] }, from: position() })
+  const go = () => S.local ? send({ command: 'play' }) : start()
   await (S.item ? assume({ playing: true, at: Date.now(), speed: 1 }, go) : go())
   soon()
 }
@@ -149,6 +204,7 @@ export async function skip(dir) { S.local ? await send({ command: `skip_${dir}` 
 export async function seek(ms) {
   ms = Math.max(0, Math.round(ms))
   S.pos = ms; S.at = Date.now()
+  if (idle()) return changed()
   S.local ? await send({ command: 'seek', position_ms: ms }) : await api('PUT', `/me/player/seek?position_ms=${ms}`)
   soon()
 }
@@ -157,11 +213,18 @@ let volumeSet = 0
 const settled = () => Date.now() - volumeSet > 800
 const sendLocal = throttle(40, act(v => send({ command: 'set_volume', volume: v })))
 const sendRemote = throttle(400, act(v => api('PUT', `/me/player/volume?volume_percent=${v}`)))
-export function volume(v) {
+// This computer's volume, kept for the next start. `restore`: Soloist hasn't been put back to it yet.
+let mine, restore = false
+export const rememberVolume = v => { if (v != null) { mine = S.volume = v; draw() } }
+const saveVolume = throttle(400, v => invoke('save_volume', { volume: v }).catch(() => {}))
+/** `keep` is off for passing changes, such as mute, that shouldn't outlive the app. */
+export function volume(v, keep = true) {
   S.volume = v = Math.max(0, Math.min(100, Math.round(v)))
   volumeSet = Date.now()
-  draw();
-  (S.local ? sendLocal : sendRemote)(v)
+  draw()
+  if (keep && (S.local || !S.device)) { saveVolume(mine = v); restore = !S.local }
+  if (S.local) sendLocal(v)
+  else if (S.device) sendRemote(v)
 }
 async function shuffle() {
   const on = !S.shuffle
@@ -186,7 +249,7 @@ export async function like() {
   draw()
 }
 let loud = 50
-export const mute = () => { if (S.volume) { loud = S.volume; return volume(0) } return volume(loud) }
+export const mute = () => { if (S.volume) { loud = S.volume; return volume(0, false) } return volume(loud) }
 
 async function pickDevice(e) {
   const at = under(e.currentTarget)
@@ -243,7 +306,7 @@ export function draw() {
   put('#mute', S.volume ? 'vol' : 'mute')
   if (!$('#vol').matches(':active')) $('#vol').value = S.volume
   $('#seek').max = t?.dur || 1
-  const device = S.local ? 'This computer' : S.device ?? 'Choose a device'
+  const device = S.local ? 'This PC' : S.device ?? (coming() ? 'Starting…' : engine.paired ? 'This PC' : 'Choose a device')
   once('device', device, () => $('#device').replaceChildren(icon('device'), h('span', null, device)))
   const next = S.queue.slice(0, 8)
   once('next', next.map(q => q.uri + q.name).join(), () => $('#upnext div').replaceChildren(...next.map(q => h('.small.track', { onclick: act(() => play({ uris: [q.uri] })) }, pic(q.images, 40), h('.cell', null, h('.name', null, q.name), h('p', null, q.artists.map(a => a.name).join(', ')))))))

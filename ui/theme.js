@@ -18,7 +18,7 @@ const PART = Object.assign({}, ...Object.values(PARTS))
 const FONTS = { system: ['Standard', 'system-ui,sans-serif'], round: ['Rounded', '"Arial Rounded MT Bold","Segoe UI Variable Display",system-ui,sans-serif'], tech: ['Technical', 'Bahnschrift,"DIN Alternate",system-ui,sans-serif'], mono: ['Typewriter', '"Cascadia Mono",Consolas,monospace'], serif: ['Book', 'Georgia,"Times New Roman",serif'], comic: ['Comic', '"Comic Sans MS","Comic Neue",cursive'], old: ['Old computer', '"MS Sans Serif",Tahoma,Verdana,sans-serif'], own: ['My font file', 'KaikuOwn,system-ui,sans-serif'] }
 const names = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v[0]]))
 const SHAPE = {
-  theme: { dark: 'Dark', light: 'Light', auto: 'Match system' }, accent: '#ff7a59', accent2: '#5ac8ff', base: '', panel: '', ink: '', dark: [65, 0, 100],
+  theme: { dark: 'Dark', light: 'Light', auto: 'Match system' }, accent: '#ff7a59', accent2: '#5ac8ff', match: false, base: '', panel: '', ink: '', dark: [65, 0, 100],
   back: { cover: 'Song cover', glow: 'Glow from the cover', image: 'My picture or video', plain: 'Plain color' }, backblur: [45, 0, 100], shade: [64, 0, 95], glow: [35, 0, 80],
   // `hide` belongs to the theme; `away` is what the person hid, and stays when the theme changes.
   hide: new Set(Object.keys(PART)), away: new Set(Object.keys(PART)),
@@ -69,11 +69,27 @@ const read = async (k, or) => await kv('readonly', s => s.get(k)) ?? or
 const store = (k, v) => kv('readwrite', s => s.put(v, k))
 
 export const prefs = clean({ ...JSON.parse(localStorage.prefs ?? '{}') })
-let files = {}, links = {}, before
+let files = {}, links = {}, past = [], step = {}, wearing = ''
 const sheet = new CSSStyleSheet(), hider = new CSSStyleSheet()
 document.adoptedStyleSheets = [hider, sheet]
 const hidden = () => new Set([...prefs.hide, ...prefs.away])
 const bright = c => { const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return r * .3 + g * .59 + b * .11 > 120 }
+
+/** Call before a change, so it can be undone. Moving one slider is one step. */
+function remember(what) {
+  if (what !== step.what || Date.now() - step.at > 900) past = [...past.slice(-29), { p: { ...prefs }, f: files, wearing }]
+  step = { what, at: Date.now() }
+  if ($('#undo')) $('#undo').disabled = false
+}
+const change = c => { remember(Object.keys(c).join()); look(c) }
+async function undo() {
+  const last = past.pop()
+  if (!last) return
+  step = {}; wearing = last.wearing
+  look(last.p)
+  if (last.f !== files) { await setFiles(last.f); await store('files', last.f) }
+  redraw()
+}
 
 export function look(change) {
   Object.assign(prefs, change)
@@ -89,7 +105,8 @@ export function look(change) {
   for (const k of ['compact', 'lite', 'scan', 'caps']) root.classList.toggle(k, p[k])
   root.classList.toggle('pointer', !!links.cursor)
   const vars = {
-    accent: p.accent, accent2: p.accent2, dark: p.dark + '%', glowing: p.glow / 100, blur: p.blur + 'px', size: p.size / 100, on: bright(p.accent) ? '#1a0f0b' : '#fff', round: p.round / 100, shaded: p.shade / 100, font: FONTS[p.font][1], stickersize: p.stickersize + 'px', side: p.sidewidth + 'px', cards: p.cards + 'px',
+    // The same lightness for every hue, so text on it stays readable.
+    accent: p.match ? `light-dark(oklch(from var(--glow) .52 min(c,.15) h),oklch(from var(--glow) .76 min(c,.15) h))` : p.accent, accent2: p.match ? `oklch(from var(--glow2) .72 min(c,.15) h)` : p.accent2, dark: p.dark + '%', glowing: p.glow / 100, blur: p.blur + 'px', size: p.size / 100, on: p.match ? 'light-dark(#fff,#1a0f0b)' : bright(p.accent) ? '#1a0f0b' : '#fff', round: p.round / 100, shaded: p.shade / 100, font: FONTS[p.font][1], stickersize: p.stickersize + 'px', side: p.sidewidth + 'px', cards: p.cards + 'px',
     base: p.base, lift: p.base && `color-mix(in srgb,${p.base},#fff 7%)`, bg: p.base && `color-mix(in srgb,${p.base},#000 ${p.dark}%)`,
     glass: p.panel && `color-mix(in srgb,${p.panel} ${p.solid}%,#ffffff0d)`, deep: p.panel,
     text: p.ink, dim: p.ink && `color-mix(in srgb,${p.ink},transparent 24%)`, raise: p.ink && `color-mix(in srgb,${p.ink},transparent 90%)`, line: p.ink && `color-mix(in srgb,${p.ink},transparent 86%)`,
@@ -114,7 +131,6 @@ async function setFiles(next) {
   look({})
 }
 async function wear(p, f = {}) {
-  before = { p: { ...prefs }, f: files }
   // Comfort settings are the person's, not the theme's.
   const { size, compact, lite, away } = prefs
   look({ ...clean(p), size, compact, lite, away })
@@ -155,18 +171,20 @@ export function unpack(text) {
 async function bring(file) {
   if (file.size > VIDEO * 2) throw new Error('That theme is too big.')
   const { name, p, f } = unpack(await file.text())
-  const use = async css => { $('#dlg').close(); await wear({ ...p, css }, f); await keep(name) }
+  const use = async css => { $('#dlg').close(); remember('theme'); await wear({ ...p, css }, f); await keep(name) }
   if (!p.css) return use('')
   dialog(`Add “${name}”?`, h('p', null, 'This theme includes its own style code. Code can move or hide parts of Kaiku, but it can’t read your music or account. If anything looks wrong, press Ctrl + Shift + R to go back to the standard look.'),
     h('.bar', null, h('button.solid', { onclick: act(() => use('')) }, 'Add without code'), h('button.quiet', { onclick: act(() => use(p.css)) }, 'Add with code')))
 }
 const mine = () => read('mine', {})
 async function keep(name) {
+  wearing = name
   await store('mine', { ...await mine(), [name]: { p: { ...prefs, hide: [...hidden()], away: [] }, f: files } })
   toast(`Saved “${name}”`); redraw()
 }
-export async function plainLook() { prefs.away = []; await wear({}); toast('Back to the standard look'); redraw() }
+export async function plainLook() { remember('plain'); wearing = ''; prefs.away = []; await wear({}); toast('Back to the standard look'); redraw() }
 addEventListener('keydown', e => { if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); act(plainLook)() } }, true)
+addEventListener('keydown', e => { if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'z' && $('#maker') && !$('#dlg').open && !e.target.matches('textarea')) { e.preventDefault(); act(undo)() } })
 
 /** Smaller pictures load faster. Moving ones (GIF) are kept as they are. */
 async function shrink(file, px, type = 'image/webp') {
@@ -186,16 +204,16 @@ export const opt = (title, note, control) => h(control.matches('input, select') 
 export const group = (id, title, ...rows) => h('section', { id: 'set-' + id }, h('h2', null, title), ...rows)
 function slide(label, key, unit = '%') {
   const [, min, max] = SHAPE[key], out = h('output', null, prefs[key] + unit)
-  const r = h('input', { type: 'range', min, max, value: prefs[key], oninput: () => { out.textContent = r.value + unit; paint(); look({ [key]: +r.value }) } })
+  const r = h('input', { type: 'range', min, max, value: prefs[key], oninput: () => { out.textContent = r.value + unit; paint(); change({ [key]: +r.value }) } })
   const paint = () => r.style.setProperty('--fill', (r.value - min) / (max - min) * 100 + '%')
   paint()
   return h('label.opt.slide', null, h('span', null, label), r, out)
 }
-const list = (title, key, note) => opt(title, note, choose(SHAPE[key], prefs[key], v => { look({ [key]: v }); redraw() }))
-const check = (title, key, note) => opt(title, note, flip(prefs[key], v => look({ [key]: v })))
+const list = (title, key, note) => opt(title, note, choose(SHAPE[key], prefs[key], v => { change({ [key]: v }); redraw() }))
+const check = (title, key, note) => opt(title, note, flip(prefs[key], v => { change({ [key]: v }); redraw() }))
 function color(title, key, note, or) {
-  const c = h('input', { type: 'color', value: prefs[key] || or, ariaLabel: title, oninput: () => { look({ [key]: c.value }); clear.hidden = !or } })
-  const clear = h('button.quiet', { ariaLabel: `Standard ${title.toLowerCase()}`, hidden: !or || !prefs[key], onclick: () => { look({ [key]: '' }); c.value = or; clear.hidden = true } }, 'Standard')
+  const c = h('input', { type: 'color', value: prefs[key] || or, ariaLabel: title, oninput: () => { change({ [key]: c.value }); clear.hidden = !or } })
+  const clear = h('button.quiet', { ariaLabel: `Standard ${title.toLowerCase()}`, hidden: !or || !prefs[key], onclick: () => { change({ [key]: '' }); c.value = or; clear.hidden = true } }, 'Standard')
   return opt(title, note, h('span.bar', null, clear, c))
 }
 function file(key, title, accept, note) {
@@ -205,18 +223,18 @@ function file(key, title, accept, note) {
     const max = key === 'image' && isVideo(f) ? VIDEO : LIMIT
     if (f.size > max) throw new Error(`That file is too big. The limit is ${max / 1e6} MB.`)
     const ready = isVideo(f) && key === 'image' ? f : key === 'image' ? await shrink(f, 1920) : key === 'sticker' ? await shrink(f, 800) : key === 'cursor' ? await shrink(f, 32, 'image/png') : f
-    await setFiles({ ...files, [key]: ready }); await store('files', files)
+    remember('file ' + key); await setFiles({ ...files, [key]: ready }); await store('files', files)
     if (key === 'image') look({ back: 'image' })
     if (key === 'font') look({ font: 'own' })
     if (key in EVENTS) { if (prefs.sounds === 'off') look({ sounds: 'soft' }); sound(key) }
     redraw()
   }) })
-  const drop = act(async () => { const { [key]: _, ...rest } = files; await setFiles(rest); await store('files', rest); if (key === 'image' && prefs.back === 'image') look({ back: 'cover' }); if (key === 'font') look({ font: 'system' }); redraw() })
+  const drop = act(async () => { remember('no ' + key); const { [key]: _, ...rest } = files; await setFiles(rest); await store('files', rest); if (key === 'image' && prefs.back === 'image') look({ back: 'cover' }); if (key === 'font') look({ font: 'system' }); redraw() })
   return opt(title, note, h('span.bar', null, key in EVENTS && h('button.quiet', { ariaLabel: `Hear ${title}`, onclick: e => { e.stopPropagation(); sound(key) } }, icon('play', true)), files[key] && h('button.quiet', { onclick: drop }, 'Remove'), h('button.quiet', { ariaLabel: `Choose ${title.toLowerCase()}`, onclick: () => input.click() }, files[key] ? 'Change' : 'Choose…'), input))
 }
 function tile(name, p, f, active, extra) {
   p = clean(p)
-  const b = h('button', { ariaPressed: active, onclick: act(async () => { await wear(p, f); redraw(); [...document.querySelectorAll('.looks button')].find(x => x.dataset.look === name)?.focus() }) }, h('i', null, h('u'), h('u'), h('u')), name)
+  const b = h('button', { ariaPressed: active, onclick: act(async () => { remember('theme'); wearing = extra ? name : ''; await wear(p, f); redraw(); [...document.querySelectorAll('.looks button')].find(x => x.dataset.look === name)?.focus() }) }, h('i', null, h('u'), h('u'), h('u')), name)
   b.dataset.look = name
   const i = b.firstChild, light = p.theme === 'light'
   Object.assign(i.style, { background: p.base ? `color-mix(in srgb,${p.base},#000 ${p.dark}%)` : light ? '#ece8e4' : p.back === 'cover' ? `linear-gradient(135deg,#7a4a52,#1d2a44)` : `color-mix(in srgb,#2b3047,#000 ${p.dark}%)`, borderRadius: 12 * p.round / 100 + 'px', color: p.accent })
@@ -228,42 +246,60 @@ export const gallery = () => h('.looks', null, Object.entries(READY).map(([n, p]
 
 const TABS = { themes: 'Themes', colors: 'Colors', back: 'Background', layout: 'Layout', shape: 'Shape and text', motion: 'Motion', sound: 'Sounds', code: 'Code' }
 let tab = 'themes'
+/** What each tab changes, for its Reset button. */
+const KEYS = {
+  colors: ['theme', 'accent', 'accent2', 'match', 'base', 'panel', 'ink', 'dark'], back: ['back', 'backblur', 'shade', 'glow', 'sticker', 'stickersize'], layout: ['hide', 'away', 'dock', 'sidewidth', 'cards', 'layout'],
+  shape: ['frame', 'round', 'blur', 'solid', 'font', 'caps', 'size', 'compact'], motion: ['fx', 'fxcount', 'fxspeed', 'scan', 'hover', 'turn', 'spark', 'lite'], sound: ['sounds', 'soundvol'], code: ['css'],
+}
+const PAIRS = [['Coral', '#ff7a59', '#5ac8ff'], ['Rose', '#ff6b9d', '#ffc371'], ['Violet', '#a78bfa', '#f472b6'], ['Blue', '#6ea8ff', '#7ef0d4'], ['Teal', '#2dd4bf', '#a3e635'], ['Green', '#5ddb7f', '#ffe066'], ['Gold', '#f7c948', '#ff7a59'], ['White', '#f4f4f5', '#8b8b93']]
 const BODY = {
   async themes() {
-    const own = Object.entries(await mine()), name = h('input', { placeholder: 'Name your theme', ariaLabel: 'Theme name', maxLength: 40, required: true })
+    const own = Object.entries(await mine())
     const open = h('input', { type: 'file', accept: '.kaikutheme,.json', hidden: true, ariaLabel: 'Theme file', onchange: act(() => open.files[0] && bring(open.files[0])) })
     return [group('ready', 'Ready-made', gallery()),
-      own.length > 0 && group('mine', 'My themes', h('.looks', null, own.map(([n, t]) => tile(n, t.p, t.f, false, h('span.bar', null,
+      own.length > 0 && group('mine', 'My themes', h('.looks', null, own.map(([n, t]) => tile(n, t.p, t.f, n === wearing && same(t.p), h('span.bar', null,
         h('button.quiet', { ariaLabel: `Share ${n}`, onclick: act(async () => toast(`Saved to ${await invoke('save_theme', { name: n, data: await pack(n, t.p, t.f) })}`)) }, 'Share'),
         h('button.quiet', { ariaLabel: `Delete ${n}`, onclick: () => dialog(`Delete “${n}”?`, h('.bar', null, h('button.solid', { onclick: act(async () => { const { [n]: _, ...rest } = await mine(); await store('mine', rest); $('#dlg').close(); redraw() }) }, 'Delete'), h('button.quiet', { onclick: () => $('#dlg').close() }, 'Keep'))) }, 'Delete')))))),
-      group('save', 'Make it yours', h('p.dim', null, 'Pick a theme to start from, change anything in the other tabs, then save it here. Share makes one file in your Downloads folder that friends can add.'),
-        h('form.bar', { onsubmit: act(async e => { e.preventDefault(); await keep(name.value.trim() || 'My theme') }) }, name, h('button.solid', null, 'Save theme'), h('button.quiet', { type: 'button', onclick: () => open.click() }, 'Add a theme file…'), open,
-          before && h('button.quiet', { type: 'button', onclick: act(async () => { const b = before; await wear(b.p, b.f); redraw() }) }, 'Undo theme change')))]
+      h('p.dim', null, 'Pick a theme to start from, change anything in the other tabs, then save it. Share makes one file in your Downloads folder that friends can add.'),
+      h('.bar', null, h('button.quiet', { onclick: () => open.click() }, 'Add a theme file…'), open)]
   },
-  colors: () => [group('colors', 'Colors', color('Main color', 'accent', 'Buttons, sliders and the playing track'), color('Second color', 'accent2', 'Effects and neon lines'), color('Background color', 'base', null, '#161926'), color('Panel color', 'panel', null, '#232739'), color('Text color', 'ink', null, '#f5f3f8'),
+  colors: () => [group('colors', 'Colors', check('Match the song', 'match', 'Buttons and highlights take their color from the playing cover'),
+    !prefs.match && h('.pairs', { role: 'group', ariaLabel: 'Color pairs' }, PAIRS.map(([n, accent, accent2]) => { const b = h('button', { ariaLabel: n, title: n, ariaPressed: prefs.accent === accent && prefs.accent2 === accent2, onclick: () => { change({ accent, accent2 }); redraw() } }); b.style.background = `linear-gradient(135deg,${accent} 50%,${accent2} 50%)`; return b })),
+    !prefs.match && color('Main color', 'accent', 'Buttons, sliders and the playing track'), !prefs.match && color('Second color', 'accent2', 'Effects and neon lines'), color('Background color', 'base', null, '#161926'), color('Panel color', 'panel', null, '#232739'), color('Text color', 'ink', null, '#f5f3f8'),
     list('Theme', 'theme', 'Light or dark menus and lists'), slide('Darkness', 'dark'))],
   back: () => [group('back', 'Background', list('Behind everything', 'back'), file('image', ...PICTURES.image, 'Pictures, GIFs, and MP4 or WebM videos up to 60 MB. Videos play without sound'), ['cover', 'image'].includes(prefs.back) && !(prefs.back === 'image' && isVideo(files.image)) && slide('Blur', 'backblur'), ['cover', 'image'].includes(prefs.back) && slide('Dim', 'shade'), prefs.back === 'glow' && slide('Glow', 'glow')),
     group('sticker', 'Sticker', file('sticker', 'Sticker picture', PICTURES.sticker[1], 'A character or logo that stands above the player. A PNG or GIF without background looks best'), files.sticker && list('Movement', 'sticker'), files.sticker && slide('Height', 'stickersize', ' px'))],
   layout: () => [group('layout', 'Layout', list('Home, DJ and stats', 'layout'), list('Player', 'dock'), slide('Sidebar width', 'sidewidth', ' px'), slide('Cover size', 'cards', ' px')),
     h('p.dim', null, 'Turn off what you don’t use. It stays off when you change themes.'),
-    ...Object.entries(PARTS).map(([title, parts]) => group('hide', title, h('.parts', null, Object.entries(parts).map(([k, [name]]) => opt(name, null, flip(!hidden().has(k), on => look(on ? { hide: prefs.hide.filter(x => x !== k), away: prefs.away.filter(x => x !== k) } : { away: [...prefs.away, k] })))))))],
+    ...Object.entries(PARTS).map(([title, parts]) => group('hide', title, h('.parts', null, Object.entries(parts).map(([k, [name]]) => opt(name, null, flip(!hidden().has(k), on => change(on ? { hide: prefs.hide.filter(x => x !== k), away: prefs.away.filter(x => x !== k) } : { away: [...prefs.away, k] })))))))],
   shape: () => [group('shape', 'Shape', list('Panels', 'frame'), slide('Round corners', 'round'), slide('Solid panels', 'solid'), slide('Glass blur', 'blur', ' px')),
     group('text', 'Text', list('Font', 'font'), file('font', 'Font file', PICTURES.font[1]), check('Capital letters in titles', 'caps'), slide('Text size', 'size'), check('Compact lists', 'compact', 'Fits more tracks on screen')), group('pointer', 'Mouse', file('cursor', 'Mouse pointer', PICTURES.cursor[1]))],
   motion: () => [group('motion', 'Motion', list('Moving background', 'fx'), prefs.fx !== 'none' && prefs.fx !== 'grid' && slide('How many', 'fxcount', ''), prefs.fx !== 'none' && slide('Speed', 'fxspeed', ''), check('Old screen lines', 'scan'), list('Pointing at covers', 'hover'), list('Changing page', 'turn'), list('Clicking', 'spark'),
     check('Simple effects', 'lite', 'No blur or animation, for slow computers'))],
   sound: () => [group('sounds', 'Sounds', list('Sound set', 'sounds', 'Played by buttons and messages, over your music'), slide('Loudness', 'soundvol')), prefs.sounds !== 'off' && group('ownsounds', 'Your own sounds', ...Object.entries(EVENTS).map(([k, t]) => file(k, t, 'audio/*', files[k] && 'Your file')))],
   code() {
-    const t = h('textarea', { value: prefs.css, spellcheck: false, rows: 16, ariaLabel: 'Style code', placeholder: '.card { rotate: -1deg }\n#dock { border: 2px dashed var(--accent2) }', oninput: () => look({ css: t.value }) })
+    const t = h('textarea', { value: prefs.css, spellcheck: false, rows: 16, ariaLabel: 'Style code', placeholder: '.card { rotate: -1deg }\n#dock { border: 2px dashed var(--accent2) }', oninput: () => change({ css: t.value }) })
     return [group('code', 'Style code', h('p.dim', null, 'For anything the other tabs can’t do: write CSS and it applies as you type. If you lock yourself out, press Ctrl + Shift + R.'), t,
       h('p.dim', null, 'Parts: #side, #page, #panel, #dock, #cover, #fx, #sticker, .card, .track, .glass. Colors: --accent, --accent2, --bg, --text, --glass.'))]
   },
 }
 async function redraw() {
   const at = $('#maker')
-  if (at) at.replaceWith(await maker())
+  if (!at) return
+  // Everything is built anew: put the keyboard back where it was.
+  const all = el => [...el.querySelectorAll('button, input, select, textarea')], i = all(at).indexOf(document.activeElement), next = await maker()
+  at.replaceWith(next)
+  all(next)[i]?.focus({ preventScroll: true })
+}
+function saveAs() {
+  const name = h('input', { value: wearing, placeholder: 'Name your theme', ariaLabel: 'Theme name', maxLength: 40 })
+  dialog('Save theme', h('p.dim', null, 'Saving under a name you’ve used replaces that theme.'), h('form', { onsubmit: act(async e => { e.preventDefault(); await keep(name.value.trim() || 'My theme'); $('#dlg').close() }) }, name, h('.bar', null, h('button.solid', null, 'Save'))))
 }
 async function maker() {
   const kids = await BODY[tab]()
-  return h('.settings', { id: 'maker' }, h('h1', null, 'Theme maker'), h('.bar', { role: 'tablist' }, Object.entries(TABS).map(([k, t]) => h('button.chip', { role: 'tab', ariaSelected: k === tab, ariaPressed: k === tab, onclick: () => { tab = k; redraw() } }, t))), ...kids.filter(Boolean))
+  return h('.settings', { id: 'maker' }, h('header', null, h('.bar', null, h('h1', null, 'Theme maker'),
+    KEYS[tab] && h('button.quiet', { onclick: () => { change(Object.fromEntries(KEYS[tab].map(k => [k, DEFAULTS[k]]))); redraw() } }, 'Reset this tab'),
+    h('button.quiet', { id: 'undo', title: 'Ctrl + Z', disabled: !past.length, onclick: act(undo) }, 'Undo'), h('button.solid', { onclick: saveAs }, 'Save theme')),
+    h('.bar', { role: 'tablist' }, Object.entries(TABS).map(([k, t]) => h('button.chip', { role: 'tab', ariaSelected: k === tab, ariaPressed: k === tab, onclick: async () => { tab = k; await redraw(); $('#page').scrollTop = 0 } }, t)))), ...kids.filter(Boolean))
 }
 export const themePage = async t => { if (Object.hasOwn(TABS, t ?? '')) tab = t; return [await maker()] }

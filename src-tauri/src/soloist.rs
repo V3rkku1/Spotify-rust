@@ -34,6 +34,8 @@ pub struct Settings {
     pub key: bool,
     pub normalization: String,
     pub exclusive: bool,
+    /// The last volume chosen here, 0 to 100. Soloist forgets its own and starts at 40.
+    pub volume: Option<u8>,
     /// Closing the window keeps the music playing in the tray.
     pub tray: bool,
     pub eq: crate::eq::Eq,
@@ -41,7 +43,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { soloist: None, fetched: 0, key: false, normalization: "auto".into(), exclusive: false, tray: true, eq: Default::default() }
+        Self { soloist: None, fetched: 0, key: false, normalization: "auto".into(), exclusive: false, volume: None, tray: true, eq: Default::default() }
     }
 }
 
@@ -176,6 +178,9 @@ impl Soloist {
 
         let mut cmd = command(&exe);
         cmd.args(["--device-name", "Kaiku", "--ws", "127.0.0.1:0", "--volume-normalization", &s.normalization, "--data-dir"]).arg(&self.data);
+        if let Some(v) = s.volume {
+            cmd.args(["--initial-volume", &v.min(100).to_string()]);
+        }
         if s.exclusive {
             cmd.arg("--exclusive");
         }
@@ -361,6 +366,16 @@ mod tests {
         p.stop().await;
         assert_eq!(rx.recv().await.unwrap()["state"], "stopped");
         assert!(p.send(json!({})).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn starts_at_the_last_volume() {
+        let (s, data) = fake("volume", "echo \"$*\" >&2; exit 3");
+        let (p, mut rx) = player(data);
+        p.start(&Settings { volume: Some(17), ..s }).await.unwrap();
+        rx.recv().await.unwrap();
+        assert!(rx.recv().await.unwrap()["message"].as_str().unwrap().contains("--initial-volume 17"));
+        assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().volume, None); // settings from older versions
     }
 
     #[test]

@@ -13,8 +13,9 @@ A Windows music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 - **Lyrics** that follow the music and light up word by word, also in full screen. Click a line to jump there
 - **DJ**: sets from your favorites, throwbacks, liked songs and new releases, a voice between them, and requests like "90s rock", an artist, a song or a playlist. It follows simple rules, not an AI model
 - **Stats**: top artists and tracks for 4 weeks, 6 months or a year, saved as a playlist in one click; recent plays
-- **Theme maker**: ready-made themes (Cyberpunk, Idol stage, Old school, Terminal and more) and tools to make your own: colors, the song cover or your own picture or video behind the app, panels, fonts, moving backgrounds, click effects, a sticker, a mouse pointer, interface sounds and CSS. Hide any part you don't use. Share a theme as one file. Ctrl + Shift + R brings the standard look back
+- **Theme maker**: ready-made themes (Cyberpunk, Idol stage, Old school, Terminal and more) and tools to make your own: colors, the song cover or your own picture or video behind the app, panels, fonts, moving backgrounds, click effects, a sticker, a mouse pointer, interface sounds and CSS. Let the colors follow the song, undo any change, and hide any part you don't use. Share a theme as one file. Ctrl + Shift + R brings the standard look back
 - **Equalizer**: built in, 10 bands and presets, only for Kaiku's music
+- **Picks up where you left off**: volume, song and position are kept between starts
 - Sidebars that shrink or hide, full-screen player, tray icon that keeps music playing
 - Sleep timer, always-on-top mini player, media keys, play and skip buttons on the taskbar preview, keyboard shortcuts
 - Updates itself: a button appears when a new version is out
@@ -59,7 +60,7 @@ Soloist has no equalizer and plays straight to Windows. While the equalizer is o
 
 1. Once: add the update signing key as the Actions secret `TAURI_SIGNING_PRIVATE_KEY`, and keep a backup. Installed apps only accept updates signed with this key. Without the secret, the setup file builds but can't be offered as updates.
 2. For each new version, raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push.
-3. When the build finishes, open Releases and publish the draft. Installed apps offer it within 6 hours, or at next start.
+3. When the build finishes, open Releases and publish the draft, with “Set as a pre-release” off: pre-releases are never offered as updates. Installed apps offer it within 6 hours, or at next start.
 
 Installed apps read `latest.json` from the latest release without signing in, so updates only work while this repository is public.
 
