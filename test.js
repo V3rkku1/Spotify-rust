@@ -320,6 +320,17 @@ function fake() {
     await go(p, '#/playlist/p0', '#page .track'); await p.evaluate(() => document.querySelector('#page').scrollTo(0, 900)); await go(p, '#/home', '.card'); assert.equal(await p.evaluate(() => document.querySelector('#page').scrollTop), 0)
     await p.click('#back'); await p.waitForFunction(() => Math.abs(document.querySelector('#page').scrollTop - 900) < 3)
   })
+  await test('moving around: shaky clicks, leaving a search, window can be dragged', async () => {
+    await go(p, '#/home', '.card')
+    for (const s of ['#places a:has-text("Your stats")', '#shelf a >> nth=1', '#places a:has-text("Home")', '#page .card a']) {
+      const from = await p.evaluate(() => location.hash), b = await p.locator(s).first().boundingBox(), x = b.x + 30, y = b.y + 14
+      await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + 9, y + 3, { steps: 4 }); await p.mouse.up(); await p.waitForFunction(h => location.hash !== h, from); await p.waitForSelector('#page:not([aria-busy])')
+    }
+    await p.click('#q'); await p.keyboard.type('pine'); await p.click('#places a:has-text("Home")'); await p.waitForTimeout(600); assert.equal(await p.evaluate(() => location.hash), '#/home')
+    const grab = () => p.evaluate(() => { let n = 0; for (let x = 2; x < innerWidth; x += 4) if (document.elementFromPoint(x, 26)?.hasAttribute('data-tauri-drag-region')) n += 4; return n })
+    await p.setViewportSize({ width: 900, height: 700 }); assert(await grab() > 190, 'drag area ' + await grab()); await p.setViewportSize({ width: 1280, height: 820 })
+    await p.click('#equalizer'); await p.waitForSelector('#bands'); assert(await grab() > 1200); await p.keyboard.press('Escape')
+  })
   await test('restart: keeps the volume and the song, and Play goes on from there', async () => {
     await p.evaluate(() => { fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(1), context: { uri: 'spotify:playlist:p0' }, position: { position_ms: 42000, timestamp_ms: Date.now(), speed: 0 }, volume: 62, options: { shuffle: false, repeat: 'off' } }) }); await p.waitForTimeout(900)
     await p.fill('#vol', '17'); await p.waitForTimeout(450); await p.click('#mute'); await p.waitForTimeout(450); await go(p, '#/home', '.card'); await p.reload(); await p.waitForSelector('.card')

@@ -567,9 +567,19 @@ async function route() {
   turnPage(page)
   if (name === 'settings' && args[0]) document.getElementById('set-' + args[0])?.scrollIntoView()
   // Lists fill in after the page is shown.
-  for (let i = 0; i < 20 && mine === visit && page.scrollTop < spot - 2; i++) { await new Promise(r => setTimeout(r, 50)); if (mine === visit) page.scrollTop = spot }
+  for (let i = 0, at = page.scrollTop; i < 20 && at < spot - 2; i++) {
+    await new Promise(r => setTimeout(r, 50))
+    if (mine !== visit || page.scrollTop !== at) break // gone, or scrolling by hand
+    page.scrollTop = spot; at = page.scrollTop
+  }
 }
-addEventListener('hashchange', route)
+addEventListener('hashchange', () => {
+  // A search still waiting to start, or a focused search box, would pull the listener back to search.
+  if (!location.hash.startsWith('#/search')) { clearTimeout(typing); $('#q').blur() }
+  route()
+})
+// Links and pictures can be dragged by default, so a click with a moving hand did nothing. Only tracks are for dragging.
+addEventListener('dragstart', e => { if (!e.target.closest?.('.track') || e.target.matches('a')) { e.preventDefault(); e.stopPropagation() } }, true)
 let freshen
 addEventListener('fresh', () => { clearTimeout(freshen); freshen = setTimeout(() => { if (/^(#\/home)?$/.test(location.hash) && page.scrollTop < 40) route() }, 300) })
 
