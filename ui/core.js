@@ -1,0 +1,139 @@
+// skipped: framework and bundler. DOM helper + native dialog, popover, hash routing.
+const { invoke } = window.__TAURI__.core
+export const listen = window.__TAURI__.event.listen
+export { invoke }
+export const $ = s => document.querySelector(s)
+
+/** h('a.big', {onclick}, ...children). Text children are never parsed as HTML. */
+export function h(tag, props, ...kids) {
+  const [name, ...cls] = tag.split('.')
+  const el = document.createElement(name || 'div')
+  if (cls.length) el.className = cls.join(' ')
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (v == null) continue
+    if (k in el) el[k] = v
+    else el.setAttribute(k, v)
+  }
+  el.append(...kids.flat().filter(k => k != null && k !== false))
+  return el
+}
+
+const PATHS = {
+  play: 'M8 5v14l11-7z', pause: 'M7 5h3v14H7zM14 5h3v14h-3z', next: 'M5 5l10 7-10 7zM19 5v14', prev: 'M19 5L9 12l10 7zM5 5v14',
+  shuffle: 'M3 7h3c5 0 7 10 12 10h3M3 17h3c2 0 3.500-2 5-4.500M14 9c1-1.300 2.300-2 4-2h3M18 4l3 3-3 3M18 14l3 3-3 3',
+  repeat: 'M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3', one: 'M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3M11 10.500l1.500-1v5',
+  heart: 'M12 20C5 15 3 12 3 8.500A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 9 1.500C21 12 19 15 12 20z', vol: 'M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6M19.500 6.500a8 8 0 0 1 0 11', mute: 'M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4',
+  more: 'M5 12h.01M12 12h.01M19 12h.01', back: 'M15 5l-7 7 7 7', fwd: 'M9 5l7 7-7 7', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5',
+  device: 'M4 5h16v11H4zM9 20h6M12 16v4', moon: 'M20 14A8.500 8.500 0 1 1 10 4a7 7 0 0 0 10 10z', mini: 'M3 5h18v14H3zM12 12h6v4h-6z', note: 'M9 18V6l10-2v12M9 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z',
+}
+export function icon(name, fill) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  s.setAttribute('viewBox', '0 0 24 24')
+  s.setAttribute('aria-hidden', 'true')
+  if (fill) s.classList.add('fill')
+  const p = document.createElementNS(s.namespaceURI, 'path')
+  p.setAttribute('d', PATHS[name])
+  if (name === 'more') p.setAttribute('stroke-width', 3)
+  s.append(p)
+  return s
+}
+
+let hide
+export function toast(text) {
+  $('#toast').textContent = text
+  $('#toast').classList.add('show')
+  clearTimeout(hide)
+  hide = setTimeout(() => $('#toast').classList.remove('show'), 4000)
+}
+/** Run a user action; failures become a toast. */
+export const act = fn => async (...a) => {
+  try { return await fn(...a) } catch (e) { toast(e?.message ?? String(e)) }
+}
+
+export const BASE = 'https://api.spotify.com/v1'
+export async function api(method, path, body, jpeg) {
+  try {
+    return await invoke('api', { method, path, body: body ?? null, jpeg: jpeg ?? null })
+  } catch (e) {
+    if (e?.status === 401) dispatchEvent(new Event('signedout'))
+    throw e
+  }
+}
+
+// Quota is limited and unpublished, so reads are cached. Any library write clears the cache.
+const cache = new Map()
+export function get(path, minutes = 10) {
+  path = path.replace(BASE, '')
+  const hit = cache.get(path)
+  if (hit && hit.until > Date.now()) return hit.value
+  const value = api('GET', path)
+  cache.set(path, { value, until: Date.now() + minutes * 60e3 })
+  value.catch(() => cache.delete(path))
+  return value
+}
+export const forget = () => cache.clear()
+export async function write(method, path, body, jpeg) {
+  const r = await api(method, path, body, jpeg)
+  forget()
+  return r
+}
+
+export const time = ms => {
+  const s = Math.floor((ms || 0) / 1000), m = Math.floor(s / 60)
+  return (m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, 0)}` : m) + ':' + String(s % 60).padStart(2, 0)
+}
+export const idOf = uri => uri.split(':').pop()
+export const hrefOf = uri => uri ? `#/${uri.split(':')[1]}/${idOf(uri)}` : null
+export const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`
+
+/** Smallest image that still fills `px`. Spotify lists them largest first. */
+export const pick = (images, px) => images?.findLast(i => (i.width ?? 640) >= px)?.url ?? images?.[0]?.url
+export function pic(images, px, name = 'note') {
+  const src = typeof images === 'string' ? images : pick(images, px)
+  return h('.pic', null, src ? h('img', { src, alt: '', loading: 'lazy' }) : icon(name))
+}
+
+/** One shape for playable items, from the Web API or from Soloist. */
+export function norm(t) {
+  if (t.decorations) {
+    const d = t.decorations, p = d.parent?.entity
+    return {
+      uri: t.uri, type: t.entity_type, name: d.identity?.name ?? 'Unknown', dur: d.playback?.duration_ms ?? 0,
+      explicit: d.playback?.content_ratings?.includes('explicit'),
+      artists: (d.creators ?? []).map(c => ({ uri: c.entity.uri, name: c.entity.decorations?.identity?.name ?? '' })),
+      album: p && { uri: p.uri, name: p.decorations?.identity?.name ?? '' },
+      images: (d.visual_identity?.cover ?? []).map(c => ({ url: c.url, width: { small: 64, default: 300, large: 640, xlarge: 1000 }[c.size] })).sort((a, b) => b.width - a.width),
+    }
+  }
+  const parent = t.album ?? t.show ?? t.audiobook
+  return {
+    uri: t.uri, type: t.type, name: t.name, dur: t.duration_ms, explicit: t.explicit, off: t.is_playable === false, resume: t.resume_point,
+    artists: t.artists ?? [], album: parent, images: t.images?.length ? t.images : parent?.images, date: t.release_date,
+  }
+}
+
+export function menu(x, y, items) {
+  const m = $('#menu')
+  m.replaceChildren(...items.filter(Boolean).map(i => i === '-' ? h('hr') : h('button', { role: 'menuitem', onclick: () => { m.hidePopover(); act(i[1])() } }, i[0])))
+  if (m.matches(':popover-open')) m.hidePopover()
+  m.showPopover()
+  m.style.left = Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8)) + 'px'
+  m.style.top = Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8)) + 'px'
+  m.querySelector('button')?.focus()
+}
+$('#menu').onkeydown = e => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+  if (!step) return
+  e.preventDefault()
+  e.stopPropagation()
+  const b = [...$('#menu').querySelectorAll('button')]
+  b.at((b.indexOf(document.activeElement) + step) % b.length).focus()
+}
+export const under = el => { const r = el.getBoundingClientRect(); return [r.left, r.bottom + 4] }
+
+export function dialog(title, ...kids) {
+  const d = $('#dlg')
+  d.replaceChildren(h('h2', null, title), ...kids.flat().filter(Boolean))
+  if (!d.open) d.showModal()
+  return d
+}

@@ -1,0 +1,26 @@
+[package]
+name = "kaiku"
+version = "0.1.0"
+edition = "2024"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "http2", "charset", "system-proxy"] }
+tokio = { version = "1", features = ["net", "process", "io-util", "time", "sync", "rt", "macros"] }
+tokio-tungstenite = "0.28"
+futures-util = "0.3"
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.9"
+rfd = "0.17"
+
+[profile.release]
+lto = "thin"
+strip = true

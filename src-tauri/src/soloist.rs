@@ -1,0 +1,299 @@
+//! Runs Spotify Soloist, Spotify's official headless player, and bridges its local WebSocket.
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::{Arc, Mutex as StdMutex},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader},
+    process::{Child, Command},
+    sync::{Mutex, mpsc},
+    task::JoinHandle,
+};
+use tokio_tungstenite::tungstenite::Message;
+
+const EXE: &str = if cfg!(windows) { "soloist.exe" } else { "soloist" };
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub soloist: Option<PathBuf>,
+    pub normalization: String,
+    pub exclusive: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { soloist: None, normalization: "auto".into(), exclusive: false }
+    }
+}
+
+impl Settings {
+    /// The chosen file, else one on PATH.
+    pub fn exe(&self) -> Option<PathBuf> {
+        self.soloist.clone().filter(|p| p.is_file()).or_else(|| {
+            std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(EXE)).find(|p| p.is_file())
+        })
+    }
+}
+
+type Emit = Arc<dyn Fn(Value) + Send + Sync>;
+
+struct Running {
+    tx: mpsc::UnboundedSender<Value>,
+    task: JoinHandle<()>,
+}
+
+pub struct Soloist {
+    data: PathBuf,
+    emit: Emit,
+    running: Mutex<Option<Running>>,
+}
+
+fn command(exe: &Path) -> Command {
+    let mut c = Command::new(exe);
+    c.kill_on_drop(true);
+    #[cfg(windows)]
+    c.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    c
+}
+
+impl Soloist {
+    pub fn new(data: PathBuf, emit: Emit) -> Self {
+        Self { data, emit, running: Default::default() }
+    }
+
+    pub async fn save_key(&self, exe: &Path, key: &str) -> Result<(), String> {
+        let key = key.trim();
+        if key.is_empty() || key.len() > 4096 || !key.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err("That doesn't look like a Soloist API key.".into());
+        }
+        self.stop().await;
+        std::fs::create_dir_all(&self.data).map_err(|e| e.to_string())?;
+        // Over stdin: arguments show up in process lists.
+        let mut child = command(exe)
+            .args(["setup-api-key", "--data-dir"])
+            .arg(&self.data)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Can't run Soloist: {e}"))?;
+        let mut stdin = child.stdin.take().expect("piped");
+        // A failed write means Soloist quit early; its exit status below says why.
+        let _ = stdin.write_all(format!("{key}\n").as_bytes()).await;
+        drop(stdin);
+        let out = tokio::time::timeout(Duration::from_secs(20), child.wait_with_output())
+            .await
+            .map_err(|_| "Soloist didn't answer.")?
+            .map_err(|e| e.to_string())?;
+        out.status.success().then_some(()).ok_or_else(|| format!("Soloist refused the key: {}", String::from_utf8_lossy(&out.stderr).trim()))
+    }
+
+    pub async fn start(&self, s: &Settings) -> Result<(), String> {
+        let exe = s.exe().ok_or("Soloist isn't set up yet.")?;
+        let mut running = self.running.lock().await;
+        Self::end(running.take()).await;
+        std::fs::create_dir_all(&self.data).map_err(|e| e.to_string())?;
+        let port = self.data.join("ws.port");
+        self.clear_orphan(&port).await;
+        let _ = std::fs::remove_file(&port);
+
+        let mut cmd = command(&exe);
+        cmd.args(["--device-name", "Kaiku", "--ws", "127.0.0.1:0", "--volume-normalization", &s.normalization, "--data-dir"]).arg(&self.data);
+        if s.exclusive {
+            cmd.arg("--exclusive");
+        }
+        let child = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Can't run Soloist: {e}"))?;
+        let (tx, rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(child, port, rx, self.emit.clone()));
+        *running = Some(Running { tx, task });
+        Ok(())
+    }
+
+    /// If Kaiku was killed, its Soloist lives on and locks the data directory. End it.
+    async fn clear_orphan(&self, port: &Path) {
+        let read = |p: &Path| std::fs::read_to_string(p).ok().and_then(|s| s.trim().parse::<u32>().ok());
+        let (Some(port), Some(pid)) = (read(port), read(&self.data.join("soloist.pid"))) else { return };
+        let alive = async || tokio::net::TcpStream::connect(("127.0.0.1", port as u16)).await.is_ok();
+        // An answering port shows the files are current, so the pid isn't some other program's by now.
+        if !alive().await {
+            return;
+        }
+        let mut kill = if cfg!(windows) { command(Path::new("taskkill")) } else { command(Path::new("kill")) };
+        if cfg!(windows) {
+            kill.args(["/F", "/PID"]);
+        }
+        let _ = kill.arg(pid.to_string()).status().await;
+        for _ in 0..50 {
+            if !alive().await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await; // the lock goes just after the port
+    }
+
+    pub async fn stop(&self) {
+        Self::end(self.running.lock().await.take()).await;
+    }
+
+    /// Waits until the process is gone: the next one needs the same data directory.
+    async fn end(r: Option<Running>) {
+        if let Some(Running { tx, task }) = r {
+            drop(tx);
+            let _ = task.await;
+        }
+    }
+
+    pub async fn send(&self, mut cmd: Value) -> Result<(), String> {
+        cmd["type"] = "command".into();
+        let r = self.running.lock().await;
+        r.as_ref().and_then(|r| r.tx.send(cmd).ok()).ok_or_else(|| "Player isn't running.".into())
+    }
+}
+
+fn keep_last(out: Option<impl AsyncRead + Unpin + Send + 'static>, last: &Arc<StdMutex<String>>) -> JoinHandle<()> {
+    let last = last.clone();
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(out.expect("piped")).lines();
+        while let Ok(Some(l)) = lines.next_line().await {
+            *last.lock().unwrap() = l;
+        }
+    })
+}
+
+async fn run(mut child: Child, port: PathBuf, mut rx: mpsc::UnboundedReceiver<Value>, emit: Emit) {
+    let last = Arc::new(StdMutex::new(String::new()));
+    // Soloist logs to stdout, startup errors to stderr. Keep draining both, or it blocks on a full pipe.
+    let drains = [keep_last(child.stdout.take(), &last), keep_last(child.stderr.take(), &last)];
+    emit(json!({"type": "engine", "state": "starting"}));
+
+    let exit = tokio::select! {
+        s = child.wait() => Some(s),
+        why = bridge(&port, &mut rx, &emit) => {
+            let _ = child.kill().await;
+            if let Err(e) = why {
+                emit(json!({"type": "engine", "state": "stopped", "message": e}));
+                return;
+            }
+            None
+        }
+    };
+    let message = match exit.map(|s| s.ok().and_then(|s| s.code())) {
+        None => String::new(),
+        Some(Some(10)) => "This Soloist build has expired (they last 90 days). Download the new one.".into(),
+        Some(code) => {
+            for d in drains {
+                let _ = tokio::time::timeout(Duration::from_secs(1), d).await;
+            }
+            let last = last.lock().unwrap();
+            if last.contains("API key setup is incomplete") {
+                "Add your Soloist API key in Settings to play on this computer.".into()
+            } else {
+                format!("Soloist quit ({}). {last}", code.map_or("killed".into(), |c| format!("code {c}")))
+            }
+        }
+    };
+    emit(json!({"type": "engine", "state": "stopped", "message": message}));
+}
+
+/// Ok when we were asked to stop, Err when the connection failed.
+async fn bridge(port_file: &Path, rx: &mut mpsc::UnboundedReceiver<Value>, emit: &Emit) -> Result<(), String> {
+    let mut port = None;
+    for _ in 0..150 {
+        port = std::fs::read_to_string(port_file).ok().and_then(|p| p.trim().parse::<u16>().ok());
+        if port.is_some() || rx.is_closed() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    if rx.is_closed() {
+        return Ok(());
+    }
+    let port = port.ok_or("Soloist didn't open its control port.")?;
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}")).await.map_err(|e| format!("Can't reach Soloist: {e}"))?;
+    emit(json!({"type": "engine", "state": "running"}));
+    loop {
+        tokio::select! {
+            cmd = rx.recv() => match cmd {
+                Some(c) => ws.send(Message::text(c.to_string())).await.map_err(|e| e.to_string())?,
+                None => return Ok(()),
+            },
+            msg = ws.next() => match msg {
+                Some(Ok(Message::Text(t))) => if let Ok(v) = serde_json::from_str(&t) { emit(v) },
+                Some(Ok(Message::Close(_))) | None => return Err("Soloist closed the connection.".into()),
+                Some(Ok(_)) => {}
+                Some(Err(e)) => return Err(e.to_string()),
+            }
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn fake(name: &str, script: &str) -> (Settings, PathBuf) {
+        let d = std::env::temp_dir().join(format!("kaiku-solo-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let exe = d.join("fake");
+        std::fs::write(&exe, format!("#!/bin/sh\n{script}")).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (Settings { soloist: Some(exe), ..Default::default() }, d.join("data"))
+    }
+
+    fn player(data: PathBuf) -> (Soloist, mpsc::UnboundedReceiver<Value>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (Soloist::new(data, Arc::new(move |v| drop(tx.send(v)))), rx)
+    }
+
+    #[tokio::test]
+    async fn bridges_commands_and_events() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut ws = tokio_tungstenite::accept_async(l.accept().await.unwrap().0).await.unwrap();
+            while let Some(Ok(m)) = ws.next().await { let _ = ws.send(m).await; }
+        });
+        let (s, data) = fake("bridge", &format!("echo {port} > {}/data/ws.port; exec sleep 60", "$(dirname $0)"));
+        let (p, mut rx) = player(data);
+        p.start(&s).await.unwrap();
+        assert_eq!(rx.recv().await.unwrap()["state"], "starting");
+        assert_eq!(rx.recv().await.unwrap()["state"], "running");
+        p.send(json!({"command": "pause"})).await.unwrap();
+        assert_eq!(rx.recv().await.unwrap(), json!({"type": "command", "command": "pause"}));
+        p.stop().await;
+        assert_eq!(rx.recv().await.unwrap()["state"], "stopped");
+        assert!(p.send(json!({})).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn explains_an_expired_build() {
+        let (s, data) = fake("expired", "exit 10");
+        let (p, mut rx) = player(data);
+        p.start(&s).await.unwrap();
+        rx.recv().await.unwrap();
+        assert!(rx.recv().await.unwrap()["message"].as_str().unwrap().contains("expired"));
+    }
+
+    #[tokio::test]
+    async fn key_goes_over_stdin() {
+        let (s, data) = fake("key", "read k; echo \"$k\" > \"$3/key\"; echo \"$@\" > \"$3/args\"");
+        let (p, _rx) = player(data.clone());
+        p.save_key(s.soloist.as_ref().unwrap(), " abc123 ").await.unwrap();
+        assert_eq!(std::fs::read_to_string(data.join("key")).unwrap().trim(), "abc123");
+        assert!(!std::fs::read_to_string(data.join("args")).unwrap().contains("abc123"));
+        assert!(p.save_key(s.soloist.as_ref().unwrap(), "two words").await.is_err());
+    }
+}

@@ -1,1 +1,41 @@
-# Spotify-rust
+# Kaiku
+
+A desktop music player for Spotify Premium, written in Rust (Tauri 2) with a plain HTML, CSS and JavaScript interface. It has its own design and is not made or endorsed by Spotify.
+
+![Home, with sample data](docs/home.png)
+
+## Features
+
+- **Play** on this computer (up to lossless) or on any Spotify Connect device; switch devices, queue, shuffle, repeat, seek, volume, volume levelling, exclusive output
+- **Library**: playlists, liked songs, albums, artists, podcasts, saved episodes, audiobooks
+- **Playlists**: create, edit, cover image, reorder by dragging, add, remove, delete, filter
+- **Search** every type, browse by genre, or paste a Spotify link
+- **Stats**: top artists and tracks for 4 weeks, 6 months or a year, saved as a playlist in one click; recent plays
+- Sleep timer, always-on-top mini player, media keys, keyboard shortcuts, dark and light themes, accent color
+
+## Setup (once)
+
+1. Create an app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard) with the redirect URI `http://127.0.0.1:8000/callback` and Web API ticked. Paste its Client ID into Kaiku and sign in.
+2. To hear music on this computer, open Settings and follow "Player setup". Sound comes from [Soloist](https://developer.spotify.com/personal/documentation/soloist), Spotify's official background player. Its terms don't allow bundling it, so you download it yourself. You need its API key, and a phone with Spotify on the same Wi-Fi for the first pairing.
+
+Soloist runs on Windows x64, Apple Silicon Macs and Linux. Each build stops working after 90 days; download the new one when Kaiku says so. Spotify sign-in lasts 6 months.
+
+## What Spotify doesn't let other apps do
+
+Lyrics, downloads, Discover Weekly and other made-for-you mixes, radio, DJ, Jam, friend activity, music videos, crossfade and equalizer have no public API.
+
+Removing a track from a playlist removes every copy of it in that playlist; the API has no per-position removal.
+
+## Develop
+
+Needs Rust 1.88+. On Linux: `libwebkit2gtk-4.1-dev librsvg2-dev`.
+
+```sh
+cd src-tauri && cargo run     # run
+cd src-tauri && cargo test    # login, limits, Soloist bridge
+node test.js                  # interface, needs Playwright
+```
+
+Every push builds installers (Actions, Artifacts). Pushing a `v*` tag publishes a release.
+
+The login token is stored in a file only your user account can read, not in the system keychain. Soloist's local control port has no password, so other programs on the computer could control playback.

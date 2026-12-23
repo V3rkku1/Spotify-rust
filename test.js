@@ -1,0 +1,170 @@
+// UI test against a fake backend. Run: node test.js [screenshot dir]
+const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert')
+const shots = process.argv[2]
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
+
+function fake() {
+  const B = 'https://api.spotify.com/v1', calls = window.calls = [], on = {}, saved = new Set()
+  const cover = n => [640, 300, 64].map(width => ({ width, url: 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="hsl(${n * 47} 45% 32%)"/><circle cx="${2 + n % 5}" cy="${3 + n % 4}" r="${2 + n % 3}" fill="hsl(${n * 47 + 60} 70% 62%)"/><path d="M0 ${6 + n % 3}L9 ${4 + n % 4}V9H0z" fill="hsl(${n * 47 + 160} 50% 45%)"/></svg>`) }))
+  const A = ['Pine Static', 'Velvet Harbour', 'Oona Reef', 'Glass Tram', 'North Kiosk'].map((name, i) => ({ type: 'artist', id: 'ar' + i, uri: 'spotify:artist:ar' + i, name, images: cover(i + 20), genres: ['dream pop'] }))
+  const album = i => ({ type: 'album', id: 'al' + i, uri: 'spotify:album:al' + i, name: ['Low Tide Radio', 'Paper Lanterns', 'Winter Garage', 'Soft Machines', 'Eleven Rooms', 'Copper Sky'][i % 6], artists: [A[i % 5]], images: cover(i), release_date: '2025-03-14', album_type: 'album', total_tracks: 12 })
+  const track = i => ({ type: 'track', id: 't' + i, uri: 'spotify:track:t' + i, name: ['Ferry Lights', 'Slow Elevator', 'Tin Roof', 'Second Winter', '<img src=x onerror=window.pwned=1>', 'Night Bus Home', 'Marble'][i % 7], artists: [A[i % 5]], album: album(i), duration_ms: 180000 + i * 7000, explicit: i % 4 == 1 })
+  const list = i => ({ type: 'playlist', id: 'p' + i, uri: 'spotify:playlist:p' + i, name: ['Rainy commute', 'Kitchen loud', 'Focus', 'Sauna'][i % 4], description: 'Tea &amp; windows', owner: { id: i == 3 ? 'you' : 'me', display_name: 'Robin' }, images: cover(i + 9), public: false, items: { total: 130 } })
+  const range = (n, f, s = 0) => Array.from({ length: n }, (_, i) => f(i + s))
+  const paged = (u, total, size, f) => { const s = +u.searchParams.get('offset') || 0, n = Math.min(size, total - s); const x = new URL(u); x.searchParams.set('offset', s + size); return { total, items: range(n, f, s), next: s + size < total ? x.href : null } }
+  const answer = (method, p) => {
+    const u = new URL(B + p), at = u.pathname.slice(3)
+    if (at == '/me') return { id: 'me', display_name: 'Robin' }
+    if (at == '/me/library/contains') return u.searchParams.get('uris').split(',').map(x => saved.has(x))
+    if (at == '/me/library') { saved[method == 'PUT' ? 'add' : 'delete'](u.searchParams.get('uris')); return null }
+    if (at == '/me/player') return null
+    if (at == '/me/player/devices') return { devices: [{ id: 'dev1', name: 'Kaiku' }] }
+    if (at == '/me/player/recently-played') return { items: range(12, i => ({ track: track(i), played_at: '2026-12-20T18:00:00Z' })) }
+    if (at.startsWith('/me/top/artists')) return { items: A }
+    if (at.startsWith('/me/top/tracks')) return { items: range(20, track) }
+    if (at == '/me/playlists') return method == 'POST' ? list(7) : paged(u, 4, 50, list)
+    if (at == '/me/tracks') return paged(u, 120, 50, i => ({ track: track(i) }))
+    if (at == '/me/albums') return paged(u, 9, 50, i => ({ album: album(i) }))
+    if (at == '/search') { const t = u.searchParams.get('type').split(','), f = { track, album, artist: i => A[i % 5], playlist: list }; const r = Object.fromEntries(t.map(k => [k + 's', f[k] ? paged(u, 30, 10, f[k]) : { items: [] }])); if (u.searchParams.has('best_match')) r.best_match = { items: [A[0]] }; return r }
+    let m
+    if (m = at.match(/^\/playlists\/p(\d)$/)) return method == 'GET' ? list(+m[1]) : null
+    if (at.match(/^\/playlists\/p\d\/items$/)) return method == 'GET' ? paged(u, 130, 100, i => ({ item: track(i) })) : null
+    if (m = at.match(/^\/albums\/al(\d+)$/)) return { ...album(+m[1]), label: 'Kiosk Tapes', tracks: { items: range(12, track), next: null } }
+    if (at.match(/^\/albums\/al\d+\/tracks/)) return paged(u, 12, 50, track)
+    if (m = at.match(/^\/artists\/ar(\d)$/)) return A[m[1]]
+    if (at.match(/^\/artists\/ar\d\/albums/)) return paged(u, 14, 10, album)
+    if (at.startsWith('/me/player')) return null
+    throw { status: 404, message: 'Not found' }
+  }
+  window.fire = (name, payload) => on[name]?.forEach(f => f({ payload }))
+  window.entity = i => { const t = track(i); return { uri: t.uri, entity_type: 'track', decorations: { identity: { name: t.name }, playback: { duration_ms: t.duration_ms, content_ratings: [] }, visual_identity: { cover: [{ url: t.album.images[0].url, size: 'large' }] }, parent: { entity: { uri: t.album.uri, decorations: { identity: { name: t.album.name } } } }, creators: [{ entity: { uri: t.artists[0].uri, decorations: { identity: { name: t.artists[0].name } } } }] } } }
+  let logged = !location.search.includes('out')
+  window.__TAURI__ = {
+    event: { listen: async (n, f) => { (on[n] ??= []).push(f) } },
+    core: { invoke: async (cmd, a) => {
+      calls.push([cmd, structuredClone(a)])
+      if (cmd == 'status') return { client_id: '', logged_in: logged, soloist: '/opt/soloist', normalization: 'auto', exclusive: false }
+      if (cmd == 'login') { if (a.clientId.length != 32) throw { status: 400, message: 'A Client ID is 32 letters and digits.' }; logged = true }
+      if (cmd == 'api') return structuredClone(answer(a.method, a.path))
+    } },
+  }
+}
+
+;(async () => {
+  const csp = JSON.parse(fs.readFileSync(__dirname + '/src-tauri/tauri.conf.json')).app.security.csp
+  const server = http.createServer((q, r) => {
+    const f = path.join(__dirname, 'ui', q.url.split('?')[0].replace(/\/$/, '/index.html'))
+    if (!fs.existsSync(f)) return r.writeHead(404).end()
+    r.writeHead(200, { 'content-type': types[path.extname(f)], 'content-security-policy': csp }).end(fs.readFileSync(f))
+  }).listen(0)
+  await new Promise(r => server.once('listening', r))
+  const url = `http://127.0.0.1:${server.address().port}/`
+  const browser = await chromium.launch()
+  const open = async (q = '') => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: shots ? 2 : 1 })
+    p.setDefaultTimeout(5000)
+    p.on('pageerror', e => { console.error('PAGE ERROR', e); process.exitCode = 1 })
+    p.on('console', m => { if (m.type() == 'error') { console.error('CONSOLE', m.text()); process.exitCode = 1 } })
+    await p.addInitScript(fake)
+    await p.goto(url + q)
+    return p
+  }
+  const shot = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` })
+  const last = (p, part) => p.evaluate(s => window.calls.findLast(c => JSON.stringify(c).includes(s)), part)
+  const go = async (p, hash, sel) => { await p.evaluate(h => { location.hash = h }, hash); await p.waitForSelector(sel) }
+  const test = async (name, fn) => { try { await fn(); console.log('ok  ', name) } catch (e) { console.log('FAIL', name, '\n', e.message); process.exitCode = 1 } }
+
+  const p = await open()
+  await test('home, and play picks the paired computer', async () => {
+    await p.waitForSelector('.card')
+    await p.hover('.card'); await p.click('.card .go')
+    await p.waitForFunction(() => window.calls.some(c => c[1]?.path?.startsWith('/me/player/play?')))
+    assert.equal((await last(p, '/me/player/play'))[1].path, '/me/player/play?device_id=dev1')
+  })
+  await test('Soloist events drive the deck', async () => {
+    await p.evaluate(() => {
+      fire('player', { type: 'engine', state: 'running' }); fire('player', { type: 'auth_state', logged_in: true, is_active: true, device_name: 'Kaiku' })
+      fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(0), context: { uri: 'spotify:playlist:p0' }, position: { position_ms: 65000, timestamp_ms: Date.now(), speed: 1 }, volume: 62, options: { shuffle: true, repeat: 'context' }, audio_quality: { tier: 'lossless', source_bit_depth: 24 } })
+      fire('player', { type: 'queue_changed', upcoming: [1, 2, 3, 5].map(i => ({ source: 'context', item: entity(i) })) })
+    })
+    assert.equal(await p.textContent('#title'), 'Ferry Lights')
+    assert.match(await p.textContent('#pos'), /^1:0/)
+    assert.equal(await p.textContent('#quality'), 'Lossless 24-bit')
+    await shot(p, 'home')
+  })
+  await test('local controls go to Soloist', async () => {
+    for (const [sel, cmd] of [['#play', 'pause'], ['#next', 'skip_next'], ['#shuffle', 'set_shuffle'], ['#repeat', 'set_repeat_track']]) { await p.click(sel); assert.equal((await last(p, 'player_send'))[1].cmd.command, cmd) }
+    await p.keyboard.press('Control+ArrowLeft')
+    assert.equal((await last(p, 'player_send'))[1].cmd.command, 'skip_prev')
+    await p.evaluate(() => document.activeElement.blur())
+    await p.keyboard.press('Shift+ArrowRight')
+    assert((await last(p, 'player_send'))[1].cmd.position_ms >= 75000)
+  })
+  await test('playlist: endless list, play from row, escaped text', async () => {
+    await go(p, '#/playlist/p0', '#page .track')
+    assert.match(await p.textContent('.hero'), /Tea & windows/)
+    await shot(p, 'playlist')
+    await p.evaluate(() => document.querySelector('#page').scrollTo(0, 1e6))
+    await p.waitForFunction(() => document.querySelectorAll('#page .track').length === 130)
+    await p.click('#page .track:nth-child(105) .num')
+    assert.deepEqual((await last(p, '/me/player/play'))[1].body, { context_uri: 'spotify:playlist:p0', offset: { position: 104 } })
+    assert.equal(await p.evaluate(() => window.pwned), undefined)
+  })
+  await test('filter searches the whole playlist', async () => {
+    await go(p, '#/playlist/p1', '.bar input'); await p.waitForSelector('#page .track')
+    await p.fill('.bar input', 'marble')
+    await p.waitForFunction(() => document.querySelectorAll('#page .track').length === 130 && document.querySelectorAll('#page .track:not([hidden])').length === 18)
+  })
+  await test('drag reorders', async () => {
+    await go(p, '#/playlist/p0', '#page .track')
+    await p.dragAndDrop('#page .track:nth-child(5)', '#page .track:nth-child(2)')
+    await p.waitForFunction(() => window.calls.some(c => c[1]?.body?.range_start != null))
+    assert.deepEqual((await last(p, 'range_start'))[1].body, { range_start: 4, insert_before: 1 })
+  })
+  await test('context menu: queue and add to playlist', async () => {
+    await p.waitForSelector('#page .track'); await p.click('#page .track', { button: 'right' }); await shot(p, 'menu')
+    await p.click('#menu >> text=Add to queue')
+    await p.waitForFunction(() => window.calls.some(c => c[1]?.path?.startsWith('/me/player/queue?uri=')))
+    await p.click('#page .track', { button: 'right' }); await p.click('#menu >> text=Add to playlist')
+    await p.click('#dlg >> text=Focus')
+    await p.waitForFunction(() => !document.querySelector('#dlg').open)
+    assert.deepEqual((await last(p, '"POST"'))[1].body, { uris: ['spotify:track:t0'] })
+  })
+  await test('save toggles', async () => {
+    await go(p, '#/album/al2', '#page .track'); await shot(p, 'album')
+    await p.click('#page .track button[aria-label=Save]')
+    await p.waitForSelector('#page .track button.on')
+    assert.equal((await last(p, '"PUT"'))[1].path, '/me/library?uris=spotify%3Atrack%3At0')
+  })
+  await test('search, and pasted links', async () => {
+    await p.fill('#q', 'pine'); await p.waitForSelector('text=Best match'); await p.waitForSelector('#page .track'); await shot(p, 'search')
+    await p.fill('#q', 'https://open.spotify.com/intl-fi/album/al3?si=x'); await p.waitForSelector('.hero >> text=Soft Machines')
+  })
+  await test('artist, library, stats, queue', async () => {
+    await go(p, '#/artist/ar0', 'text=Singles and EPs'); await shot(p, 'artist')
+    for (const t of ['tracks', 'albums']) await go(p, '#/library/' + t, t == 'tracks' ? '#page .track' : '.card')
+    await p.click('nav >> text=Your stats'); await p.waitForSelector('text=Top artists')
+    assert.equal(await p.locator('nav a[aria-current]').textContent(), 'Your stats')
+    await go(p, '#/queue', 'text=Up next'); assert.equal(await p.locator('#page .track').count(), 5)
+  })
+  await test('create a playlist', async () => {
+    await go(p, '#/library/playlists', 'text=New playlist'); await p.click('text=New playlist')
+    await p.fill('#dlg input', 'Lake road'); await p.click('#dlg >> text=Create')
+    await p.waitForFunction(() => location.hash === '#/playlist/p7')
+    assert.deepEqual((await last(p, 'Lake road'))[1].body, { name: 'Lake road', public: false })
+  })
+  await test('settings, light theme, mini size', async () => {
+    await p.click('#settings'); await p.waitForSelector('#dlg >> text=Volume levelling'); await shot(p, 'settings')
+    await p.selectOption('#dlg select >> nth=1', 'light'); await p.click('#dlg >> text=Done')
+    await go(p, '#/home', '.card'); await shot(p, 'light')
+    await p.setViewportSize({ width: 340, height: 600 }); assert(await p.isHidden('main')); await shot(p, 'mini')
+    const r = await p.evaluate(() => [document.documentElement.scrollWidth, document.querySelector('#deck').scrollHeight])
+    assert(r[0] <= 340 && r[1] <= 600, 'overflow ' + r)
+  })
+  const q = await open('?out')
+  await test('sign-in shows errors, then loads', async () => {
+    await q.fill('#dlg input', 'nope'); await q.click('text=Sign in with Spotify'); await q.waitForSelector('text=32 letters'); await shot(q, 'signin')
+    await q.fill('#dlg input', 'a'.repeat(32)); await q.click('text=Sign in with Spotify'); await q.waitForSelector('.card')
+  })
+  await browser.close(); server.close()
+})()
