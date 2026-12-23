@@ -50,6 +50,13 @@ export const act = fn => async (...a) => {
   try { return await fn(...a) } catch (e) { toast(e?.message ?? String(e)) }
 }
 
+/** Calls fn at most every `ms`, always ending with the newest arguments. */
+export function throttle(ms, fn) {
+  let args, timer = 0
+  const run = () => { if (args) { fn(...args); args = null; timer = setTimeout(run, ms) } else timer = 0 }
+  return (...a) => { args = a; if (!timer) run() }
+}
+
 export const BASE = 'https://api.spotify.com/v1'
 export async function api(method, path, body, jpeg) {
   try {

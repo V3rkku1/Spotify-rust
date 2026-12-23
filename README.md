@@ -12,7 +12,7 @@ A Windows music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 - **Search** every type, browse by genre, or paste a Spotify link
 - **Stats**: top artists and tracks for 4 weeks, 6 months or a year, saved as a playlist in one click; recent plays
 - **Customize**: ready-made looks down to pure black, darkness, cover glow, glass blur, text size, compact lists, accent color, simple effects for slow computers
-- **Equalizer**: 10 bands and presets, through the free [Equalizer APO](https://sourceforge.net/projects/equalizerapo/). It changes all sound on the computer while Kaiku is open
+- **Equalizer**: built in, 10 bands and presets, only for Kaiku's music
 - Sidebars that shrink or hide, full-screen player, tray icon that keeps music playing
 - Sleep timer, always-on-top mini player, media keys, keyboard shortcuts
 - Updates itself: a button appears when a new version is out
@@ -45,7 +45,13 @@ cd src-tauri && cargo test    # login, limits, Soloist bridge
 node test.js                  # interface, needs Playwright
 ```
 
-Every push tests the app on Windows and puts the setup file in a draft release named after the version. The Soloist process tests use shell scripts, so run `cargo test` on Linux too when you change `soloist.rs`.
+Every push tests the app on Windows. A push to `main` also puts the setup file in a draft release named after the version. The Soloist process tests use shell scripts, so run `cargo test` on Linux too when you change `soloist.rs`.
+
+### How the equalizer works
+
+Soloist has no equalizer and plays straight to Windows. While the equalizer is on, Kaiku turns Soloist's own output down to -80 dB in Windows' volume mixer, records only Soloist's sound from Windows, filters it and plays it. That adds about 40 ms. Nothing is saved, and other apps aren't recorded. If the recorded sound is louder than turned-down sound can be, Kaiku stays silent, so a mistake can't become a loud burst. It needs Windows 10 version 2004 or newer.
+
+`cargo test -- --ignored live_sound` checks it on a real or virtual sound device; CI does this on every push.
 
 ## Release and updates
 

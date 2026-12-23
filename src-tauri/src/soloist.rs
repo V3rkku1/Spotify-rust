@@ -68,12 +68,16 @@ type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 struct Running {
     tx: mpsc::UnboundedSender<Value>,
     task: JoinHandle<()>,
+    /// Dropped first, while Soloist's volume can still be given back.
+    #[cfg(windows)]
+    live: Option<crate::eq::Live>,
 }
 
 pub struct Soloist {
     data: PathBuf,
     emit: Emit,
     running: Mutex<Option<Running>>,
+    pub eq: Arc<crate::eq::Control>,
 }
 
 pub fn check_key(key: &str) -> Result<&str, String> {
@@ -92,7 +96,7 @@ fn command(exe: &Path) -> Command {
 
 impl Soloist {
     pub fn new(data: PathBuf, emit: Emit) -> Self {
-        Self { data, emit, running: Default::default() }
+        Self { data, emit, running: Default::default(), eq: Default::default() }
     }
 
     /// Downloads the current Soloist from Spotify and returns the program. The old one plays on until the new one is here.
@@ -181,9 +185,20 @@ impl Soloist {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("Can't run Soloist: {e}"))?;
+        // Exclusive output bypasses Windows' mixer, so there's nothing to record.
+        #[cfg(windows)]
+        let live = child.id().filter(|_| !s.exclusive).map(|pid| {
+            let emit = self.emit.clone();
+            crate::eq::Live::start(pid, self.eq.clone(), self.data.join("volume-lowered"), move |e| emit(json!({"type": "error", "message": e})))
+        });
         let (tx, rx) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(child, port, rx, self.emit.clone()));
-        *running = Some(Running { tx, task });
+        *running = Some(Running {
+            tx,
+            task,
+            #[cfg(windows)]
+            live,
+        });
         Ok(())
     }
 
@@ -216,7 +231,10 @@ impl Soloist {
 
     /// Waits until the process is gone: the next one needs the same data directory.
     async fn end(r: Option<Running>) {
-        if let Some(Running { tx, task }) = r {
+        if let Some(r) = r {
+            #[cfg(windows)]
+            drop(r.live);
+            let Running { tx, task, .. } = r;
             drop(tx);
             let _ = task.await;
         }

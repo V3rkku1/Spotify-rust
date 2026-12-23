@@ -6,7 +6,7 @@ mod spotify;
 use serde_json::{Value, json};
 use soloist::{Settings, Soloist};
 use spotify::{ApiError, Spotify, write_private};
-use std::{path::PathBuf, sync::{Arc, Mutex}};
+use std::{path::PathBuf, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
@@ -33,7 +33,7 @@ impl Config {
 async fn status(sp: State<'_, Spotify>, cfg: State<'_, Config>) -> Result<Value, ()> {
     let (client_id, logged_in) = sp.status().await;
     let s = cfg.get();
-    Ok(json!({"client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "tray": s.tray, "eq": s.eq, "eq_ready": eq::folder().is_some(), "os": std::env::consts::OS}))
+    Ok(json!({"client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "tray": s.tray, "eq": s.eq, "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
 }
 
 #[tauri::command]
@@ -105,22 +105,23 @@ fn set_tray(cfg: State<'_, Config>, on: bool) -> Result<(), String> {
     cfg.set(Settings { tray: on, ..cfg.get() })
 }
 
+/// Heard at once; `save` when the slider is let go.
 #[tauri::command(async)]
-fn set_eq(cfg: State<'_, Config>, eq: eq::Eq) -> Result<(), String> {
-    let dir = eq::folder().ok_or("Install Equalizer APO first.")?;
-    eq::apply(&dir, &eq).map_err(|e| format!("Can't change Equalizer APO's settings in {}: {e}", dir.display()))?;
-    cfg.set(Settings { eq, ..cfg.get() })
+fn set_eq(p: State<'_, Soloist>, cfg: State<'_, Config>, eq: eq::Eq, save: bool) -> Result<(), String> {
+    p.eq.set(eq);
+    if save { cfg.set(Settings { eq: p.eq.get(), ..cfg.get() }) } else { Ok(()) }
 }
 
-/// The equalizer filters every app, so it's only active while Kaiku runs.
-fn eq_active(cfg: &Config, active: bool) {
-    let eq = cfg.get().eq;
-    if eq.on && let Some(dir) = eq::folder() {
-        let _ = eq::apply(&dir, &eq::Eq { on: active, ..eq });
-    }
+/// The window stays hidden until the page is drawn, or it opens as a white box.
+#[tauri::command]
+fn ready_to_show(app: AppHandle) {
+    show(&app);
 }
+
+static SHOWN: AtomicBool = AtomicBool::new(false);
 
 fn show(app: &AppHandle) {
+    SHOWN.store(true, Ordering::Relaxed);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show().and_then(|_| w.unminimize()).and_then(|_| w.set_focus());
     }
@@ -159,7 +160,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
 
 #[tauri::command]
 fn open_spotify(app: AppHandle, url: String) -> Result<(), String> {
-    if !["https://open.spotify.com/", "https://developer.spotify.com/", "https://sourceforge.net/projects/equalizerapo/"].iter().any(|h| url.starts_with(h)) {
+    if !["https://open.spotify.com/", "https://developer.spotify.com/"].iter().any(|h| url.starts_with(h)) {
         return Err("That link isn't allowed.".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
@@ -216,13 +217,23 @@ fn main() {
             let file = dir.join("settings.json");
             let now = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
             let cfg = Config { file, now: Mutex::new(now) };
-            eq_active(&cfg, true);
+            let eq = cfg.get().eq;
             app.manage(cfg);
             #[cfg(not(target_os = "linux"))]
             tray(app)?;
             app.manage(Spotify::new(&dir));
             let h = app.handle().clone();
-            app.manage(Soloist::new(dir.join("soloist"), Arc::new(move |v| drop(h.emit("player", v)))));
+            let player = Soloist::new(dir.join("soloist"), Arc::new(move |v| drop(h.emit("player", v))));
+            player.eq.set(eq);
+            app.manage(player);
+            // Should the page fail to load, an odd window beats none.
+            let h = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                if let Some(w) = h.get_webview_window("main").filter(|_| !SHOWN.load(Ordering::Relaxed)) {
+                    let _ = w.show();
+                }
+            });
             // Another player, or Wayland, may already hold these keys. The app works without them.
             for code in [Code::MediaPlayPause, Code::MediaTrackNext, Code::MediaTrackPrevious] {
                 if let Err(e) = app.global_shortcut().register(Shortcut::new(None, code)) {
@@ -241,13 +252,12 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_eq, open_spotify, mini, update_check, update_install
+            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_eq, ready_to_show, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")
         .run(|app, e| {
             if let tauri::RunEvent::Exit = e {
-                eq_active(&app.state::<Config>(), false);
                 tauri::async_runtime::block_on(app.state::<Soloist>().stop());
             }
         });

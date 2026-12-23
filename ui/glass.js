@@ -30,7 +30,7 @@ if (window.chrome || navigator.userAgent.includes('Chrome')) {
   const make = (tag, attrs, ...kids) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.append(...kids); return e }
   const image = make('feImage', { result: 'map', x: 0, y: 0, preserveAspectRatio: 'none' })
   document.body.append(make('svg', { width: 0, height: 0, 'aria-hidden': 'true', class: 'defs' }, make('filter', { id: 'lens', x: 0, y: 0, width: '100%', height: '100%', filterUnits: 'objectBoundingBox', 'color-interpolation-filters': 'sRGB' }, image, make('feDisplacementMap', { in: 'SourceGraphic', in2: 'map', scale: 56, xChannelSelector: 'R', yChannelSelector: 'G' }))))
-  const bend = () => {
+  const bend = async () => {
     const w = dock.offsetWidth, h = dock.offsetHeight, r = 32, bezel = 26
     const c = document.createElement('canvas'); c.width = w / 2; c.height = h / 2
     const g = c.getContext('2d'), px = g.createImageData(c.width, c.height)
@@ -47,9 +47,14 @@ if (window.chrome || navigator.userAgent.includes('Chrome')) {
       px.data[k + 3] = 255
     }
     g.putImageData(px, 0, 0)
-    image.setAttribute('href', c.toDataURL())
+    const map = new Image()
+    map.src = c.toDataURL()
+    await map.decode()
+    image.setAttribute('href', map.src)
     image.setAttribute('width', w); image.setAttribute('height', h)
+    document.documentElement.classList.add('lens')
   }
-  new ResizeObserver(bend).observe(dock)
-  document.documentElement.classList.add('lens')
+  // Plain blur while resizing: a lens of the wrong size flashes.
+  let timer
+  new ResizeObserver(() => { document.documentElement.classList.remove('lens'); clearTimeout(timer); timer = setTimeout(bend, 150) }).observe(dock)
 }

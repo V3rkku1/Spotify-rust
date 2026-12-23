@@ -1,6 +1,6 @@
 // Playback state and controls. Soloist pushes events when this computer plays; other devices are polled.
 import { ambient } from './glass.js'
-import { $, h, icon, toast, act, api, invoke, listen, norm, pic, pick, time, menu, under, hrefOf, write } from './core.js'
+import { $, h, icon, toast, act, api, invoke, listen, norm, pic, pick, time, menu, under, hrefOf, write, throttle } from './core.js'
 
 export const S = { item: null, context: null, playing: false, pos: 0, at: 0, speed: 0, volume: 50, shuffle: false, repeat: 'off', device: null, local: false, queue: [], quality: null, liked: false }
 export const engine = { state: 'stopped', message: '', paired: false, name: 'Kaiku' }
@@ -57,12 +57,12 @@ listen('player', ({ payload: e }) => {
       if (!e.is_active) break
       setItem(e.item?.uri ? norm(e.item) : null)
       setPos(e.position)
-      Object.assign(S, { playing: e.status === 'playing' || e.status === 'buffering', context: e.context?.uri, volume: e.volume, shuffle: e.options.shuffle, repeat: e.options.repeat, quality: e.audio_quality, device: engine.name })
+      Object.assign(S, { playing: e.status === 'playing' || e.status === 'buffering', context: e.context?.uri, volume: settled() ? e.volume : S.volume, shuffle: e.options.shuffle, repeat: e.options.repeat, quality: e.audio_quality, device: engine.name })
       break
     case 'track_changed': if (S.local) setItem(norm(e.item)); break
     case 'playback_changed': if (S.local) S.playing = e.status === 'playing' || e.status === 'buffering'; break
     case 'position_sync': if (S.local) setPos(e.position); break
-    case 'volume_changed': if (S.local) S.volume = e.volume; break
+    case 'volume_changed': if (S.local && settled()) S.volume = e.volume; break
     case 'context_changed': if (S.local) S.context = e.context?.uri; break
     case 'options_changed': if (S.local) { S.shuffle = e.options.shuffle; S.repeat = e.options.repeat } break
     case 'queue_changed': if (S.local) S.queue = e.upcoming.map(q => ({ ...norm(q.item), source: q.source })); break
@@ -83,7 +83,7 @@ export async function poll() {
         const before = S.item?.uri
         if (p?.device) {
           setItem(p.item ? norm(p.item) : null)
-          Object.assign(S, { playing: p.is_playing, context: p.context?.uri, volume: p.device.volume_percent ?? S.volume, shuffle: p.shuffle_state, repeat: p.repeat_state, device: p.device.name, quality: null, pos: p.progress_ms ?? 0, at: Date.now(), speed: p.is_playing ? 1 : 0 })
+          Object.assign(S, { playing: p.is_playing, context: p.context?.uri, volume: settled() ? p.device.volume_percent ?? S.volume : S.volume, shuffle: p.shuffle_state, repeat: p.repeat_state, device: p.device.name, quality: null, pos: p.progress_ms ?? 0, at: Date.now(), speed: p.is_playing ? 1 : 0 })
         } else Object.assign(S, { playing: false, speed: 0, device: null })
         changed()
         if (S.item && S.item.uri !== before) loadQueue().then(changed, () => {})
@@ -129,10 +129,21 @@ export async function queueAdd(uri) {
   toast('Added to queue')
   setTimeout(() => loadQueue().then(changed, () => {}), 600)
 }
-export async function pause() { S.local ? await send({ command: 'pause' }) : await api('PUT', '/me/player/pause'); soon() }
+/** Show a change at once; take it back if Spotify refuses. */
+async function assume(change, fn) {
+  const old = Object.fromEntries(Object.keys(change).map(k => [k, S[k]]))
+  Object.assign(S, change); draw()
+  try { await fn() } catch (e) { Object.assign(S, old); draw(); throw e }
+}
+export async function pause() {
+  await assume({ playing: false, pos: position(), at: Date.now(), speed: 0 }, () => S.local ? send({ command: 'pause' }) : api('PUT', '/me/player/pause'))
+  soon()
+}
 export async function toggle() {
-  if (S.playing) await pause()
-  else { S.local ? await send({ command: 'play' }) : await api('PUT', `/me/player/play${await target()}`); soon() }
+  if (S.playing) return pause()
+  const go = async () => S.local ? send({ command: 'play' }) : api('PUT', `/me/player/play${await target()}`)
+  await (S.item ? assume({ playing: true, at: Date.now(), speed: 1 }, go) : go())
+  soon()
 }
 export async function skip(dir) { S.local ? await send({ command: `skip_${dir}` }) : await api('POST', `/me/player/${dir === 'next' ? 'next' : 'previous'}`); soon() }
 export async function seek(ms) {
@@ -141,22 +152,29 @@ export async function seek(ms) {
   S.local ? await send({ command: 'seek', position_ms: ms }) : await api('PUT', `/me/player/seek?position_ms=${ms}`)
   soon()
 }
-export async function volume(v) {
+// While the slider moves, Soloist's and Spotify's reports are already out of date.
+let volumeSet = 0
+const settled = () => Date.now() - volumeSet > 800
+const sendLocal = throttle(40, act(v => send({ command: 'set_volume', volume: v })))
+const sendRemote = throttle(400, act(v => api('PUT', `/me/player/volume?volume_percent=${v}`)))
+export function volume(v) {
   S.volume = v = Math.max(0, Math.min(100, Math.round(v)))
-  draw()
-  S.local ? await send({ command: 'set_volume', volume: v }) : await api('PUT', `/me/player/volume?volume_percent=${v}`)
+  volumeSet = Date.now()
+  draw();
+  (S.local ? sendLocal : sendRemote)(v)
 }
 async function shuffle() {
   const on = !S.shuffle
-  S.local ? await send({ command: 'set_shuffle', enabled: on }) : await api('PUT', `/me/player/shuffle?state=${on}`)
+  await assume({ shuffle: on }, () => S.local ? send({ command: 'set_shuffle', enabled: on }) : api('PUT', `/me/player/shuffle?state=${on}`))
   soon()
 }
 async function repeat() {
   const mode = { off: 'context', context: 'track', track: 'off' }[S.repeat]
-  if (S.local) {
+  await assume({ repeat: mode }, async () => {
+    if (!S.local) return api('PUT', `/me/player/repeat?state=${mode}`)
     const ctx = { command: 'set_repeat_context', enabled: mode === 'context' }, one = { command: 'set_repeat_track', enabled: mode === 'track' }
     for (const c of mode === 'track' ? [ctx, one] : [one, ctx]) await send(c)
-  } else await api('PUT', `/me/player/repeat?state=${mode}`)
+  })
   soon()
 }
 export async function like() {
@@ -189,30 +207,45 @@ function sleep(e) {
 }
 
 // ---- deck
-const put = (id, name, fill, on) => { const b = $(id); b.replaceChildren(icon(name, fill)); b.classList.toggle('on', !!on) }
-let art
+// Only what changed is redrawn. Rebuilding everything on each event made covers flash.
+const drawn = {}
+const once = (key, value, fn) => { if (drawn[key] !== value) { drawn[key] = value; fn() } }
+const put = (id, name, fill, on) => once(id, `${name}|${!!fill}|${!!on}`, () => { const b = $(id); b.replaceChildren(icon(name, fill)); b.classList.toggle('on', !!on) })
 export function draw() {
-  const t = S.item
-  $('#title').textContent = t?.name ?? 'Nothing playing'
-  t?.album?.uri ? $('#title').href = hrefOf(t.album.uri) : $('#title').removeAttribute('href')
-  $('#by').replaceChildren(...t ? (t.artists.length ? t.artists : t.album ? [t.album] : []).flatMap((a, i) => [i ? ', ' : '', h('a', { href: hrefOf(a.uri) }, a.name)]) : ['Pick something to start'])
-  const src = pick(t?.images, 600)
-  if (src !== art || !$('#art').firstChild) { art = src; $('#art').replaceChildren(src ? h('img', { src, alt: '' }) : icon('note')); $('#thumb').replaceChildren(pic(t?.images, 60)); ambient(pick(t?.images, 60)) }
-  $('#big').replaceChildren(h('b', null, t?.name ?? 'Nothing playing'), h('p', null, t?.artists.map(a => a.name).join(', ') || t?.album?.name || ''))
-  document.title = t && S.playing ? `${t.name} · Kaiku` : 'Kaiku'
+  const t = S.item, small = pick(t?.images, 60), src = pick(t?.images, 600)
+  once('track', JSON.stringify([t?.uri, t?.name, t?.artists, t?.album?.uri, src]), () => {
+    $('#title').textContent = t?.name ?? 'Nothing playing'
+    t?.album?.uri ? $('#title').href = hrefOf(t.album.uri) : $('#title').removeAttribute('href')
+    $('#by').replaceChildren(...t ? (t.artists.length ? t.artists : t.album ? [t.album] : []).flatMap((a, i) => [i ? ', ' : '', h('a', { href: hrefOf(a.uri) }, a.name)]) : ['Pick something to start'])
+    $('#big').replaceChildren(h('b', null, t?.name ?? 'Nothing playing'), h('p', null, t?.artists.map(a => a.name).join(', ') || t?.album?.name || ''))
+    $('#seek').disabled = !t
+    $('#dur').textContent = time(t?.dur)
+    $('#like').hidden = !t
+  })
+  once('cover', src ?? '', async () => {
+    ambient(small)
+    $('#thumb').replaceChildren(pic(t?.images, 60))
+    if (!src) return $('#art').replaceChildren(icon('note'))
+    // The old cover stays until the new one is ready to paint.
+    const img = h('img', { src, alt: '' })
+    await img.decode().catch(() => {})
+    if (drawn.cover === src) $('#art').replaceChildren(img)
+  })
+  const title = t && S.playing ? `${t.name} · Kaiku` : 'Kaiku'
+  if (document.title !== title) document.title = title
   const q = S.quality
   $('#quality').textContent = S.local && q && q.tier !== 'unknown' ? { low: 'Low', normal: 'Normal', high: 'High', very_high: 'Very high', lossless: `Lossless${q.source_bit_depth ? ` ${q.source_bit_depth}-bit` : ''}` }[q.tier] ?? '' : ''
   put('#play', S.playing ? 'pause' : 'play', true); $('#play').ariaLabel = S.playing ? 'Pause' : 'Play'
   put('#shuffle', 'shuffle', false, S.shuffle); $('#shuffle').ariaPressed = S.shuffle
   put('#repeat', S.repeat === 'track' ? 'one' : 'repeat', false, S.repeat !== 'off'); $('#repeat').ariaLabel = `Repeat: ${S.repeat}`
-  put('#like', 'heart', S.liked, S.liked); $('#like').hidden = !t; $('#like').ariaPressed = S.liked
+  put('#like', 'heart', S.liked, S.liked); $('#like').ariaPressed = S.liked
   put('#mute', S.volume ? 'vol' : 'mute')
-  if (document.activeElement !== $('#vol') || !$('#vol').matches(':active')) $('#vol').value = S.volume
+  if (!$('#vol').matches(':active')) $('#vol').value = S.volume
   $('#seek').max = t?.dur || 1
-  $('#seek').disabled = !t
-  $('#dur').textContent = time(t?.dur)
-  $('#device').replaceChildren(icon('device'), h('span', null, S.local ? 'This computer' : S.device ?? 'Choose a device'))
-  $('#upnext div').replaceChildren(...S.queue.slice(0, 8).map(q => h('.small.track', { onclick: act(() => play({ uris: [q.uri] })) }, pic(q.images, 40), h('.cell', null, h('.name', null, q.name), h('p', null, q.artists.map(a => a.name).join(', '))))))
+  const device = S.local ? 'This computer' : S.device ?? 'Choose a device'
+  once('device', device, () => $('#device').replaceChildren(icon('device'), h('span', null, device)))
+  const next = S.queue.slice(0, 8)
+  once('next', next.map(q => q.uri + q.name).join(), () => $('#upnext div').replaceChildren(...next.map(q => h('.small.track', { onclick: act(() => play({ uris: [q.uri] })) }, pic(q.images, 40), h('.cell', null, h('.name', null, q.name), h('p', null, q.artists.map(a => a.name).join(', ')))))))
   tick()
 }
 const fill = r => r.style.setProperty('--fill', r.value / r.max * 100 + '%')
@@ -236,10 +269,9 @@ $('#mute').onclick = act(mute)
 $('#device').onclick = act(pickDevice)
 $('#sleep').onclick = sleep
 $('#mini').onclick = act(() => invoke('mini', { on: innerWidth > 760 }))
-$('#vol').oninput = () => fill($('#vol'))
+$('#vol').oninput = () => volume(+$('#vol').value)
 $('#seek').oninput = () => { dragging = true; fill($('#seek')); $('#pos').textContent = time(+$('#seek').value) }
 $('#seek').onchange = act(async () => { dragging = false; await seek(+$('#seek').value) })
 $('#vol').onwheel = act(e => { e.preventDefault(); return volume(S.volume - Math.sign(e.deltaY) * 4) })
-$('#vol').onchange = act(() => volume(+$('#vol').value))
 listen('media', ({ payload: k }) => act(() => k === 'MediaPlayPause' ? toggle() : skip(k === 'MediaTrackNext' ? 'next' : 'prev'))())
 draw()

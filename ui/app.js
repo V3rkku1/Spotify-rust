@@ -1,4 +1,4 @@
-import { $, h, icon, toast, act, api, get, write, forget, invoke, norm, pic, time, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
+import { $, h, icon, toast, act, api, get, write, forget, invoke, throttle, norm, pic, time, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
 import './glass.js'
 import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, expired, setSignedIn, loadQueue } from './player.js'
 
@@ -521,23 +521,18 @@ const CURVES = {
 }
 async function equalizer() {
   const s = await invoke('status')
-  if (!s.eq_ready) {
-    return dialog('Equalizer', s.os === 'windows'
-      ? [h('p', null, 'Kaiku’s equalizer works through Equalizer APO, a free program. Install it once, tick your speakers or headphones when it asks, and restart the computer.'),
-        h('.bar', null, h('button.solid', { onclick: act(() => invoke('open_spotify', { url: 'https://sourceforge.net/projects/equalizerapo/' })) }, 'Get Equalizer APO'), h('button.quiet', { onclick: act(equalizer) }, 'Check again'))]
-      : [h('p', null, 'The equalizer only works on Windows. Spotify’s player sends sound straight to the system, and there’s no equalizer Kaiku can control here.'), h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'OK'))])
-  }
-  let eq = s.eq, timer
-  const save = () => { clearTimeout(timer); timer = setTimeout(act(() => invoke('set_eq', { eq })), 150) }
+  if (!s.eq_ready) return dialog('Equalizer', h('p', null, 'The equalizer only works on Windows.'))
+  let eq = s.eq
+  const save = act(() => invoke('set_eq', { eq, save: true })), live = throttle(40, act(() => invoke('set_eq', { eq, save: false })))
   const on = h('input', { type: 'checkbox', checked: eq.on, onchange: () => { eq = { ...eq, on: on.checked }; save() } })
   const sign = g => (g > 0 ? '+' : '') + g
   const bands = HZ.map((hz, i) => {
     const out = h('output', null, sign(eq.gains[i]))
-    const r = h('input', { type: 'range', min: -12, max: 12, step: 1, value: eq.gains[i], ariaLabel: `${hz} Hz`, oninput: () => { eq.gains[i] = +r.value; out.textContent = sign(+r.value); on.checked = eq.on = true; save() } })
+    const r = h('input', { type: 'range', min: -12, max: 12, step: 1, value: eq.gains[i], ariaLabel: `${hz} Hz`, oninput: () => { eq.gains[i] = +r.value; out.textContent = sign(+r.value); on.checked = eq.on = true; live() }, onchange: save })
     return { el: h('label', null, out, r, hz), set: g => { r.value = g; out.textContent = sign(g) } }
   })
   dialog('Equalizer', h('label.check', null, on, 'On'), h('.bar', null, Object.entries(CURVES).map(([name, c]) => h('button.chip', { onclick: () => { eq = { on: true, gains: [...c] }; on.checked = true; bands.forEach((b, i) => b.set(c[i])); save() } }, name))),
-    h('div', { id: 'bands' }, bands.map(b => b.el)), h('p.dim', null, 'Changes all sound on this computer while Kaiku is open, not only music. It has no effect with exclusive audio output, or when another device is playing.'),
+    h('div', { id: 'bands' }, bands.map(b => b.el)), h('p.dim', null, s.exclusive ? 'Exclusive audio output is on, so the equalizer has no effect. Turn it off in Settings.' : 'Built in, and only for music played by Kaiku on this computer. Boosting turns the other bands down a little, so nothing distorts.'),
     h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Done')))
 }
 
@@ -579,12 +574,17 @@ async function route() {
   document.querySelectorAll('nav a').forEach(a => { a.ariaCurrent = a.hash.split('/')[1] === name ? 'page' : null })
   if (name === 'search' && document.activeElement !== $('#q')) $('#q').value = args[1] ?? ''
   mark()
-  page.replaceChildren(wait())
+  // Fast pages swap straight in. Slow ones show placeholders.
+  page.ariaBusy = 'true'
+  const slow = setTimeout(() => page.replaceChildren(wait()), 180)
   let kids
   try { kids = await (PAGES[name] ?? PAGES.home)(...args) } catch (e) { kids = [empty(e?.message ?? String(e), h('button.quiet', { onclick: route }, 'Try again'))] }
+  clearTimeout(slow)
   if (mine !== visit) return
+  page.ariaBusy = null
   page.replaceChildren(...kids.flat().filter(Boolean))
   page.scrollTop = 0
+  if (!prefs.lite && !matchMedia('(prefers-reduced-motion:reduce)').matches) page.animate({ opacity: [.3, 1] }, 140)
   if (name === 'settings' && args[0]) document.getElementById('set-' + args[0])?.scrollIntoView()
 }
 addEventListener('hashchange', route)
@@ -652,6 +652,7 @@ quietly()
 setInterval(quietly, 6 * 3600e3)
 
 look({})
+invoke('ready_to_show')
 const st = await invoke('status')
 if (st.key) act(startEngine)()
 if (st.logged_in) try { await begin() } catch (e) { if (e.status !== 401) page.replaceChildren(empty(e.message ?? String(e), h('button.quiet', { onclick: act(begin) }, 'Try again'))) }

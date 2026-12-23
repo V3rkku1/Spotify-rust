@@ -45,7 +45,7 @@ function fake() {
     event: { listen: async (n, f) => { (on[n] ??= []).push(f) } },
     core: { invoke: async (cmd, a) => {
       calls.push([cmd, structuredClone(a)])
-      if (cmd == 'status') return { client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: !location.search.includes('out'), os: 'windows' }
+      if (cmd == 'status') return { client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows' }
       if (cmd == 'update_check') return '9.9.9'
       if (cmd == 'login') { if (a.clientId.length != 32) throw { status: 400, message: 'A Client ID is 32 letters and digits.' }; logged = true }
       if (cmd == 'api') return structuredClone(answer(a.method, a.path))
@@ -74,7 +74,7 @@ function fake() {
   }
   const shot = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` })
   const last = (p, part) => p.evaluate(s => window.calls.findLast(c => JSON.stringify(c).includes(s)), part)
-  const go = async (p, hash, sel) => { await p.evaluate(h => { location.hash = h }, hash); await p.waitForSelector(sel) }
+  const go = async (p, hash, sel) => { await p.evaluate(h => location.hash === h || new Promise(r => { addEventListener('hashchange', r, { once: true }); location.hash = h }), hash); await p.waitForSelector('#page:not([aria-busy])'); await p.waitForSelector(sel) }
   const test = async (name, fn) => { try { await fn(); console.log('ok  ', name) } catch (e) { console.log('FAIL', name, '\n', e.message); process.exitCode = 1 } }
 
   const p = await open()
@@ -102,6 +102,16 @@ function fake() {
     await p.evaluate(() => document.activeElement.blur())
     await p.keyboard.press('Shift+ArrowRight')
     assert((await last(p, 'player_send'))[1].cmd.position_ms >= 75000)
+  })
+  await test('volume follows the slider, and late reports do not move it back', async () => {
+    await p.evaluate(() => { const v = document.querySelector('#vol'); window.sent = calls.length; for (const x of [60, 50, 40, 30]) { v.value = x; v.dispatchEvent(new Event('input')) } })
+    await p.waitForTimeout(120)
+    assert.deepEqual(await p.evaluate(() => calls.slice(sent).filter(c => c[1]?.cmd?.command === 'set_volume').map(c => c[1].cmd.volume)), [60, 30])
+    await p.evaluate(() => fire('player', { type: 'volume_changed', volume: 60 })); assert.equal(await p.inputValue('#vol'), '30')
+  })
+  await test('events do not rebuild covers', async () => {
+    await p.evaluate(() => { window.kept = [...document.querySelectorAll('#art img, #thumb img, #upnext img')]; for (let i = 0; i < 5; i++) fire('player', { type: 'playback_changed', status: 'playing' }) })
+    assert(await p.evaluate(() => kept.length === 6 && kept.every(i => i.isConnected)))
   })
   await test('playlist: endless list, play from row, escaped text', async () => {
     await go(p, '#/playlist/p0', '#page .track')
@@ -185,8 +195,8 @@ function fake() {
     await p.click('.looks >> text=Standard'); await go(p, '#/album/al1', '#page .track'); await shot(p, 'compact')
   })
   await test('equalizer: preset and band', async () => {
-    await p.click('#equalizer'); await p.click('#dlg >> text=More bass'); await p.fill('#bands input >> nth=9', '3'); await p.waitForTimeout(250); await shot(p, 'eq')
-    assert.deepEqual((await last(p, 'set_eq'))[1].eq, { on: true, gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, 3] })
+    await p.click('#equalizer'); await p.click('#dlg >> text=More bass'); await p.fill('#bands input >> nth=9', '3'); await shot(p, 'eq')
+    assert.deepEqual((await last(p, '"save":true'))[1].eq, { on: true, gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, 3] })
     await p.click('#dlg >> text=Done')
   })
   await test('shrink the library, hide the panel, full screen', async () => {
@@ -215,7 +225,6 @@ function fake() {
     await q.waitForFunction(() => calls.some(c => c[0] === 'player_start')); assert.deepEqual(await starts(), [true])
     await player({ type: 'engine', state: 'running' }); await player({ type: 'engine', state: 'stopped', message: 'Soloist quit (code 1).' })
     await q.waitForSelector('text=Restarting it'); await q.waitForFunction(() => calls.filter(c => c[0] === 'player_start').length === 2); assert.deepEqual(await starts(), [true, false])
-    await q.click('#equalizer'); await q.waitForSelector('text=Get Equalizer APO')
   })
   await browser.close(); server.close()
 })()
