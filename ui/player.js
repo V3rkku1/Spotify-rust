@@ -20,16 +20,28 @@ function setItem(item) {
 }
 function setPos(p) { S.pos = p.position_ms; S.at = p.timestamp_ms; S.speed = p.speed }
 
-export async function startEngine() { await invoke('player_start') }
+export async function startEngine(fresh = false) { await invoke('player_start', { fresh }) }
+export const expired = () => /expired/.test(engine.message)
+let tries = 0, again, calm, renewed
+/** The player quit by itself: renew an expired one, restart a crashed one. True when there's something left to try. */
+function recover(ran) {
+  const start = (ms, fresh) => { again = setTimeout(() => startEngine(fresh).catch(e => { engine.message = String(e?.message ?? e); toast(engine.message); changed() }), ms) }
+  if (expired()) return !renewed && (renewed = true, start(0, true), true)
+  return (ran || tries > 0) && tries < 3 && (start([2, 10, 30][tries++] * 1000), true)
+}
 
 listen('player', ({ payload: e }) => {
   switch (e.type) {
     case 'engine':
+      const ran = engine.state === 'running'
       engine.state = e.state
       engine.message = e.message ?? ''
+      clearTimeout(again); clearTimeout(calm)
+      if (e.state === 'running') calm = setTimeout(() => { tries = 0 }, 60e3)
       if (e.state !== 'running') { engine.paired = false; if (S.local) { S.local = false; S.playing = false; S.speed = 0 } }
-      if (e.message && !$('#dlg').open) toast(e.message)
+      if (e.message) { const more = recover(ran); if (!$('#dlg').open) toast(!more ? e.message : expired() ? 'Renewing the player…' : 'The player stopped. Restarting it…') }
       break
+    case 'download': engine.message = `Downloading the player, ${Math.round(e.received / e.total * 100) || 0}%`; break
     case 'auth_state':
       engine.paired = e.logged_in
       engine.name = e.device_name

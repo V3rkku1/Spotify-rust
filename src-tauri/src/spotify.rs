@@ -125,6 +125,7 @@ impl Spotify {
         if client_id.len() != 32 || !client_id.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(err(400, "A Client ID is 32 letters and digits. Copy it from your app in the Spotify dashboard."));
         }
+        self.check_client(client_id).await?;
         let io = |e: std::io::Error| err(0, format!("Login listener failed: {e}"));
         let listener = TcpListener::bind("127.0.0.1:0").await.map_err(io)?;
         let redirect = format!("http://127.0.0.1:{}/callback", listener.local_addr().map_err(io)?.port());
@@ -172,6 +173,16 @@ impl Spotify {
         t.stored = Stored { client_id: client_id.into(), refresh_token: String::new() };
         self.exchange(&mut t, &[("grant_type", "authorization_code"), ("code", &code), ("redirect_uri", &redirect), ("code_verifier", &verifier)])
             .await
+    }
+
+    /// Spotify answers a made-up code differently when it doesn't know the Client ID. Better to hear that here than on a browser page.
+    async fn check_client(&self, client_id: &str) -> Result<(), ApiError> {
+        let form = [("grant_type", "authorization_code"), ("code", "check"), ("redirect_uri", "http://127.0.0.1:8000/callback"), ("client_id", client_id), ("code_verifier", "check")];
+        let reply = self.http.post(format!("{}/api/token", self.accounts)).form(&form).send().await?.text().await?;
+        if serde_json::from_str::<Value>(&reply).is_ok_and(|v| v["error"] == "invalid_client") {
+            return Err(err(400, "Spotify doesn't know that Client ID. Copy it again from your app's page."));
+        }
+        Ok(())
     }
 
     async fn exchange(&self, t: &mut Tokens, form: &[(&str, &str)]) -> Result<(), ApiError> {
@@ -362,6 +373,15 @@ mod tests {
             assert!(s.request("GET", "/me", None, None).await.is_err());
             assert_eq!(s.status().await.1, kept);
         }
+    }
+
+    #[tokio::test]
+    async fn an_unknown_client_id_never_opens_the_browser() {
+        let (url, _) = server(vec![(400, "", r#"{"error":"invalid_client"}"#), (400, "", r#"{"error":"invalid_grant"}"#)]).await;
+        let sp = Spotify::with_hosts(&dir("client"), &url, &url);
+        let id = "a".repeat(32);
+        assert!(sp.login(&id, |_| panic!("opened")).await.unwrap_err().message.contains("doesn't know"));
+        assert_eq!(sp.login(&id, |_| Err("opened".into())).await.unwrap_err().message, "opened");
     }
 
     #[test]

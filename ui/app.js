@@ -1,13 +1,13 @@
 import { $, h, icon, toast, act, api, get, write, forget, invoke, norm, pic, time, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
 import './glass.js'
-import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, setSignedIn, loadQueue } from './player.js'
+import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, expired, setSignedIn, loadQueue } from './player.js'
 
 let me = {}
 const page = $('#page')
 const enc = encodeURIComponent
 const link = uri => `https://open.spotify.com/${uri.split(':').slice(1).join('/')}`
 const canEdit = p => p.owner?.id === me.id || p.collaborative
-const wait = () => h('p.dim', null, 'Loading…')
+const wait = () => h('.ghosts', { role: 'status', ariaLabel: 'Loading' }, Array.from({ length: 7 }, () => h('i')))
 
 // ---- library state
 async function saved(uris) {
@@ -372,15 +372,13 @@ function editPlaylist(p, then) {
 // ---- setup: one step at a time, always starting at the first unfinished one
 const ext = (url, text, tag = 'a') => h(tag, { type: 'button', onclick: act(() => invoke('open_spotify', { url })) }, text)
 const DASHBOARD = 'https://developer.spotify.com/dashboard'
-const FILES = { windows: 'soloist_release_windows_x86_64.zip', macos: 'soloist_release_osx_arm64.tar.gz', linux: 'soloist_release_x86_64.tar.gz' }
 const copyRow = (name, text) => h('.copy', null, h('span', null, name), h('code', null, text), h('button.quiet', { type: 'button', ariaLabel: `Copy ${name}`, onclick: act(async e => { const b = e.currentTarget; await navigator.clipboard.writeText(text); b.textContent = 'Copied' }) }, 'Copy'))
-const expired = () => /expired/.test(engine.message)
-let step = 0
-function setupStep(s) { return !s.logged_in ? 1 : !s.soloist || expired() ? 2 : engine.state !== 'running' ? 3 : !engine.paired ? 4 : 5 }
+let step = 0, anew = false
+const setupStep = s => !s.logged_in ? 1 : engine.paired ? 4 : engine.state === 'running' ? 3 : 2
 async function setup() {
   const s = await invoke('status')
   step = setupStep(s)
-  const say = h('p.say', { role: 'status' }), later = h('button.quiet', { type: 'button', onclick: () => { localStorage.setup = 'done'; $('#dlg').close() } }, step < 5 && 'Skip, I’ll play on other devices')
+  const say = h('p.say', { role: 'status' }), later = h('button.quiet', { type: 'button', onclick: () => { localStorage.setup = 'done'; $('#dlg').close() } }, 'Skip, I’ll play on other devices')
   /** Run a step's work with its button off; stay on the step and show why if it fails. */
   const work = (text, fn) => async e => {
     e?.preventDefault?.()
@@ -390,7 +388,7 @@ async function setup() {
     b.disabled = false
   }
   const paste = (label, text, busy, fn) => {
-    const input = h('input', { type: step === 3 ? 'password' : 'text', placeholder: label, ariaLabel: label, required: true, spellcheck: false, autocomplete: 'off', value: step === 1 ? s.client_id : '' })
+    const input = h('input', { type: step === 2 ? 'password' : 'text', placeholder: label, ariaLabel: label, required: true, spellcheck: false, autocomplete: 'off', value: step === 1 ? s.client_id : '' })
     const go = work(busy, () => fn(input.value.trim()))
     // A pasted Client ID is recognizable, so there's nothing left to press.
     input.onpaste = () => setTimeout(() => { if (step === 1 && /^[0-9a-f]{32}$/i.test(input.value.trim())) go() })
@@ -400,28 +398,29 @@ async function setup() {
     1: () => ['Connect to Spotify', h('p', null, 'Spotify wants everyone to have their own free app ID. Create one, then paste it here.'),
       h('ol', null, h('li', null, ext(DASHBOARD + '/create', 'Open Spotify’s “Create app” page', 'button.quiet')), h('li', null, 'Fill in these, tick ', h('b', null, 'Web API'), ' and save:', copyRow('App name', 'My player'), copyRow('Description', 'Plays my music'), copyRow('Redirect URI', 'http://127.0.0.1:8000/callback')), h('li', null, 'Copy the Client ID from the app’s page and paste it:')),
       paste('Client ID', 'Sign in', 'Finish signing in in your browser…', async clientId => { await invoke('login', { clientId }); await begin(); await setup() })],
-    2: () => [expired() ? 'Renew the player' : 'Get the player', h('p', null, expired() ? 'Spotify’s player stops working every 90 days. Download the new one and Kaiku swaps it in.' : 'Sound on this computer comes from Soloist, Spotify’s own background player. Spotify doesn’t let Kaiku include it.'),
-      h('ol', null, h('li', null, ext('https://developer.spotify.com/personal/documentation/soloist/reference/downloads-and-updates', 'Open the download page', 'button.quiet')), h('li', null, 'Download this file. No need to open it:', copyRow('File', FILES[s.os]))), say,
-      h('.bar', null, h('button.solid', { onclick: work('Setting it up…', async () => { if (!await invoke('player_find')) return `It’s not in your Downloads folder yet. If you saved it elsewhere, choose the file.`; engine.message = ''; await setup() }) }, 'I’ve downloaded it'),
-        h('button.quiet', { onclick: work('Setting it up…', async () => { if (await invoke('player_pick')) { engine.message = ''; await setup() } }) }, 'Choose the file…'), later)],
-    3: () => ['Add your player key', h('p', null, 'The key lets the player use your account. It stays on this computer.'),
-      h('ol', null, h('li', null, ext(DASHBOARD, 'Open Spotify’s dashboard', 'button.quiet')), h('li', null, 'Choose ', h('b', null, 'Spotify Soloist API Key'), ' and generate one.'), h('li', null, 'Paste it:')),
-      paste('Player key', 'Continue', 'Starting the player…', async key => { await invoke('player_key', { key }) ; return 'Starting the player…' })],
-    4: () => ['Pair with your phone', h('p', null, 'Only needed once. This page moves on by itself.'),
-      h('ol', null, h('li', null, 'Connect your phone to the same Wi-Fi as this computer.'), h('li', null, 'Open Spotify on the phone and play any song.'), h('li', null, 'Tap the devices icon and pick ', h('b', null, 'Kaiku'), '.')), h('p.say.wait', { role: 'status' }, 'Waiting for your phone…'), h('.bar', null, later)],
-    5: () => { localStorage.setup = 'done'; return ['You’re ready', h('p', null, 'Music now plays on this computer. You won’t need the phone again.'), h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Start listening'), h('button.quiet', { onclick: () => { $('#dlg').close(); location.hash = '#/settings/look' } }, 'Choose a look'))] },
+    2: () => ['Turn on sound', h('p', null, 'Kaiku plays through Soloist, Spotify’s own player. It downloads it from Spotify and keeps it up to date.'),
+      ...s.key && !anew ? [say, h('.bar', null, h('button.solid', { onclick: work('Starting the player…', async () => { await startEngine(expired()); return 'Starting the player…' }) }, 'Start the player'), h('button.quiet', { onclick: () => { anew = true; act(setup)() } }, 'Use a new key'), later)]
+        : [h('ol', null, h('li', null, ext(DASHBOARD + '/soloist', 'Open Spotify’s player key page', 'button.quiet')), h('li', null, 'Copy your key and paste it here. It stays on this computer.')),
+          paste('Player key', 'Download and start', 'Downloading the player…', async key => { await invoke('player_key', { key }); return 'Starting the player…' })]],
+    3: () => {
+      const help = h('details', null, h('summary', null, 'Kaiku isn’t in the list'), h('ul', null, h('li', null, 'Keep a song playing in Spotify while you look. Kaiku often shows up only then.'), h('li', null, 'Try the Spotify app on this computer first. Phones may not list it until it’s been picked once.'), h('li', null, 'Turn off any VPN, and don’t use guest Wi-Fi.'), h('li', null, 'If Windows asks about network access for Soloist, allow it.')))
+      setTimeout(() => { help.open = true }, 40e3)
+      return ['Pick Kaiku in Spotify', h('p', null, 'Only needed once. This page moves on by itself.'),
+        h('ol', null, h('li', null, 'Open the Spotify app on this computer, or on a phone on the same Wi-Fi.'), h('li', null, 'Play any song.'), h('li', null, 'Click the devices icon and pick ', h('b', null, 'Kaiku'), '.')),
+        h('p.say.wait', { role: 'status' }, 'Waiting for Spotify…'), help, h('.bar', null, later)]
+    },
+    4: () => { localStorage.setup = 'done'; return ['You’re ready', h('p', null, 'Music now plays on this computer.'), h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Start listening'), h('button.quiet', { onclick: () => { $('#dlg').close(); location.hash = '#/settings/look' } }, 'Choose a look'))] },
   }[step]()
-  const d = dialog(body[0], h('.steps', { role: 'img', ariaLabel: `Step ${Math.min(step, 4)} of 4` }, [1, 2, 3, 4].map(n => h(n < step ? 'i.done' : n === step ? 'i.now' : 'i')).flat()), ...body.slice(1))
+  const d = dialog(body[0], h('.steps', { role: 'img', ariaLabel: `Step ${Math.min(step, 3)} of 3` }, [1, 2, 3].map(n => h(n < step ? 'i.done' : n === step ? 'i.now' : 'i')).flat()), ...body.slice(1))
   d.oncancel = e => { if (step === 1) e.preventDefault() }
-  // Say why the player stopped, unless it's only the key this step asks for.
-  if (step === 3 && !/API key in Settings/.test(engine.message)) say.textContent = engine.message
+  if (step === 2) say.textContent = why()
 }
-// The player's own events finish steps 3 and 4.
-addEventListener('playing', async () => {
-  if (!$('#dlg').open || !$('#dlg .steps') || step < 3 || step > 4) return
-  const failed = engine.state === 'stopped' && engine.message && step === 3 && !/API key in Settings/.test(engine.message)
-  if (failed && !expired()) { $('#dlg .say').textContent = engine.message; return }
-  if (setupStep({ logged_in: true, soloist: true }) !== step) act(setup)()
+// Soloist quits without a key. That's what step 2 asks for, not an error.
+const why = () => /needs your key/.test(engine.message) ? '' : engine.message
+// The player's own events move steps 2 and 3 along.
+addEventListener('playing', () => {
+  if (!$('#dlg').open || !$('#dlg .steps') || step < 2 || step > 3) return
+  if (setupStep({ logged_in: true }) !== step) { anew = false; act(setup)() } else if (step === 2 && why()) $('#dlg .say').textContent = why()
 })
 addEventListener('signedout', () => { setSignedIn(false); if (!$('#dlg').open) act(setup)() })
 addEventListener('setup', act(setup))
@@ -459,8 +458,8 @@ PAGES.settings = async () => {
   const update = () => {
     if (state.dataset.shown && !state.isConnected) return removeEventListener('playing', update)
     const ready = engine.paired
-    state.textContent = ready ? `Ready as “${engine.name}”` : engine.message || (s.soloist ? 'Setup isn’t finished' : 'Not set up. Music plays on your other devices.')
-    fix.textContent = expired() ? 'Renew' : 'Set up'
+    state.textContent = ready ? `Ready as “${engine.name}”` : engine.message || (s.key ? 'Setup isn’t finished' : 'Not set up. Music plays on your other devices.')
+    fix.textContent = s.key ? 'Fix' : 'Set up'
     fix.hidden = ready
   }
   update()
@@ -478,7 +477,7 @@ PAGES.settings = async () => {
     lookGroup(),
     group('layout', 'Layout', opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)), opt('Show the now playing panel', null, flip(!document.body.classList.contains('solo'), on => panel(!on)))),
     group('sound', 'Sound',
-      h('.opt', null, h('span', null, 'Sound on this computer', state), h('span.bar', null, s.soloist && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),
+      h('.opt', null, h('span', null, 'Sound on this computer', state), h('span.bar', null, s.key && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),
       opt('Volume levelling', 'Plays every track at a similar loudness', pick({ auto: 'Keep current', off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' }, normalization, v => { normalization = v; options() })),
       opt('Equalizer', '10 bands and presets', button('Open', equalizer)),
       opt('Exclusive audio output', 'Other apps go silent while music plays', flip(exclusive, v => { exclusive = v; options() }))),
@@ -625,7 +624,6 @@ async function begin() {
 // Behave like an app, not a web page: no browser menu, no reload keys.
 addEventListener('contextmenu', e => { if (!e.target.closest('input, textarea')) e.preventDefault() })
 addEventListener('keydown', e => { if (e.key === 'F5' || (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') e.preventDefault() })
-document.documentElement.classList.toggle('mac', navigator.platform.startsWith('Mac'))
 async function zen(on = !document.body.classList.contains('zen')) {
   if (on === document.body.classList.contains('zen')) return
   document.body.classList.toggle('zen', on)
@@ -655,6 +653,6 @@ setInterval(quietly, 6 * 3600e3)
 
 look({})
 const st = await invoke('status')
-if (st.soloist) act(startEngine)()
+if (st.key) act(startEngine)()
 if (st.logged_in) try { await begin() } catch (e) { if (e.status !== 401) page.replaceChildren(empty(e.message ?? String(e), h('button.quiet', { onclick: act(begin) }, 'Try again'))) }
 if (!st.logged_in || localStorage.setup !== 'done') act(setup)()

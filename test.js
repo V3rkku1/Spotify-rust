@@ -45,8 +45,7 @@ function fake() {
     event: { listen: async (n, f) => { (on[n] ??= []).push(f) } },
     core: { invoke: async (cmd, a) => {
       calls.push([cmd, structuredClone(a)])
-      if (cmd == 'status') return { client_id: '', logged_in: logged, soloist: window.downloaded || !location.search.includes('out') ? '/opt/soloist' : null, normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: !location.search.includes('out'), os: 'windows' }
-      if (cmd == 'player_find') return !!window.downloaded
+      if (cmd == 'status') return { client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: !location.search.includes('out'), os: 'windows' }
       if (cmd == 'update_check') return '9.9.9'
       if (cmd == 'login') { if (a.clientId.length != 32) throw { status: 400, message: 'A Client ID is 32 letters and digits.' }; logged = true }
       if (cmd == 'api') return structuredClone(answer(a.method, a.path))
@@ -201,18 +200,21 @@ function fake() {
     const player = e => q.evaluate(e => fire('player', e), e)
     await q.fill('#dlg input', 'nope'); await q.click('#dlg .solid'); await q.waitForSelector('text=32 letters'); await shot(q, 'setup1')
     await q.fill('#dlg input', 'a'.repeat(32)); await q.click('#dlg .solid')
-    await q.waitForSelector('text=Get the player'); await shot(q, 'setup2')
-    await q.click('text=I’ve downloaded it'); await q.waitForSelector('text=not in your Downloads')
-    await q.evaluate(() => { window.downloaded = true }); await q.click('text=I’ve downloaded it')
-    await q.waitForSelector('text=Add your player key'); await shot(q, 'setup3')
-    await player({ type: 'engine', state: 'stopped', message: 'Soloist quit (code 3). Bad key' }); await q.waitForSelector('#dlg >> text=Bad key')
+    await q.waitForSelector('text=Turn on sound'); await shot(q, 'setup2')
     await q.fill('#dlg input', 'k1'); await q.click('#dlg .solid'); assert.equal((await last(q, 'player_key'))[1].key, 'k1')
-    await player({ type: 'engine', state: 'starting' }); await player({ type: 'engine', state: 'running' })
-    await q.waitForSelector('text=Pair with your phone'); await shot(q, 'setup4')
+    await player({ type: 'download', received: 5e6, total: 1e7 }); await q.waitForSelector('#dlg >> text=50%')
+    await player({ type: 'engine', state: 'starting' }); await player({ type: 'engine', state: 'stopped', message: 'Soloist quit (code 3). Bad key' }); await q.waitForSelector('#dlg >> text=Bad key')
+    await player({ type: 'engine', state: 'running' })
+    await q.waitForSelector('text=Pick Kaiku in Spotify'); await shot(q, 'setup3')
     await player({ type: 'auth_state', logged_in: true, is_active: false, device_name: 'Kaiku' })
     await q.click('text=Start listening'); await q.waitForSelector('.card'); assert.equal(await q.evaluate(() => localStorage.setup), 'done')
+  })
+  await test('player: renews when expired, restarts after a crash', async () => {
+    const player = e => q.evaluate(e => fire('player', e), e), starts = () => q.evaluate(() => calls.filter(c => c[0] === 'player_start').map(c => c[1].fresh))
     await player({ type: 'engine', state: 'stopped', message: 'This Soloist build has expired (they last 90 days).' })
-    await q.click('#settings'); await q.click('text=Renew'); await q.waitForSelector('text=Renew the player'); await q.keyboard.press('Escape')
+    await q.waitForFunction(() => calls.some(c => c[0] === 'player_start')); assert.deepEqual(await starts(), [true])
+    await player({ type: 'engine', state: 'running' }); await player({ type: 'engine', state: 'stopped', message: 'Soloist quit (code 1).' })
+    await q.waitForSelector('text=Restarting it'); await q.waitForFunction(() => calls.filter(c => c[0] === 'player_start').length === 2); assert.deepEqual(await starts(), [true, false])
     await q.click('#equalizer'); await q.waitForSelector('text=Get Equalizer APO')
   })
   await browser.close(); server.close()

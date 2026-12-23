@@ -16,12 +16,22 @@ use tokio::{
 };
 use tokio_tungstenite::tungstenite::Message;
 
+/// Spotify's own server. Soloist may not be redistributed, so each computer downloads it from there.
+const SOURCE: &str = if cfg!(windows) {
+    "https://soloist-builds.spotifycdn.com/soloist_release_windows_x86_64.zip"
+} else {
+    "https://soloist-builds.spotifycdn.com/soloist_release_x86_64.tar.gz"
+};
 const EXE: &str = if cfg!(windows) { "soloist.exe" } else { "soloist" };
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub soloist: Option<PathBuf>,
+    /// When Kaiku last downloaded Soloist, in Unix seconds. Builds expire after 90 days.
+    pub fetched: u64,
+    /// A Soloist API key has been saved.
+    pub key: bool,
     pub normalization: String,
     pub exclusive: bool,
     /// Closing the window keeps the music playing in the tray.
@@ -31,11 +41,20 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { soloist: None, normalization: "auto".into(), exclusive: false, tray: true, eq: Default::default() }
+        Self { soloist: None, fetched: 0, key: false, normalization: "auto".into(), exclusive: false, tray: true, eq: Default::default() }
     }
 }
 
+pub fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
 impl Settings {
+    /// Ours, and old enough to replace before it stops working.
+    pub fn stale(&self) -> bool {
+        self.fetched > 0 && now().saturating_sub(self.fetched) > 60 * 86400
+    }
+
     /// The chosen file, else one on PATH.
     pub fn exe(&self) -> Option<PathBuf> {
         self.soloist.clone().filter(|p| p.is_file()).or_else(|| {
@@ -57,19 +76,10 @@ pub struct Soloist {
     running: Mutex<Option<Running>>,
 }
 
-pub fn is_archive(p: &Path) -> bool {
-    let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-    [".zip", ".tar.gz", ".tgz", ".tar"].iter().any(|e| name.ends_with(e))
-}
-
-/// The latest Soloist download in a folder. Browsers add "(1)" to repeated names, so go by date.
-pub fn newest_archive(dir: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with("soloist_release") && is_archive(&e.path()))
-        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
-        .map(|e| e.path())
+pub fn check_key(key: &str) -> Result<&str, String> {
+    let key = key.trim();
+    let ok = !key.is_empty() && key.len() <= 4096 && key.bytes().all(|b| b.is_ascii_graphic());
+    ok.then_some(key).ok_or_else(|| "That doesn't look like a player key. Copy it again.".into())
 }
 
 fn command(exe: &Path) -> Command {
@@ -85,8 +95,32 @@ impl Soloist {
         Self { data, emit, running: Default::default() }
     }
 
+    /// Downloads the current Soloist from Spotify and returns the program. The old one plays on until the new one is here.
+    pub async fn download(&self) -> Result<PathBuf, String> {
+        let text = |e: reqwest::Error| format!("Can't download the player: {}", e.without_url());
+        let mut r = reqwest::Client::new().get(SOURCE).timeout(Duration::from_secs(600)).send().await.and_then(|r| r.error_for_status()).map_err(text)?;
+        let (total, mut data, mut told) = (r.content_length().unwrap_or(0), Vec::new(), 0);
+        while let Some(chunk) = r.chunk().await.map_err(text)? {
+            data.extend_from_slice(&chunk);
+            if data.len() > 200_000_000 {
+                return Err("The player download is far too large. Try again later.".into());
+            }
+            if data.len() - told > 500_000 {
+                told = data.len();
+                (self.emit)(json!({"type": "download", "received": told, "total": total}));
+            }
+        }
+        let dir = self.data.with_file_name("soloist-app");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let archive = dir.join("download");
+        std::fs::write(&archive, data).map_err(|e| format!("Can't save the player: {e}"))?;
+        let exe = self.install(&archive).await;
+        let _ = std::fs::remove_file(&archive);
+        exe
+    }
+
     /// Extracts a downloaded archive into the app's own folder and returns the program in it.
-    pub async fn install(&self, archive: &Path) -> Result<PathBuf, String> {
+    async fn install(&self, archive: &Path) -> Result<PathBuf, String> {
         self.stop().await; // Windows can't replace a running program
         let dir = self.data.with_file_name("soloist-app");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -97,17 +131,14 @@ impl Soloist {
         };
         let out = command(&tar).arg("-xf").arg(archive).arg("-C").arg(&dir).output().await.map_err(|e| format!("Can't extract the download: {e}"))?;
         if !out.status.success() {
-            return Err(format!("Can't extract {}. Download it again. {}", archive.display(), String::from_utf8_lossy(&out.stderr).trim()));
+            return Err(format!("Can't unpack the player. Try again. {}", String::from_utf8_lossy(&out.stderr).trim()));
         }
         let inner = std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().map(|e| e.path());
-        std::iter::once(dir.clone()).chain(inner).map(|d| d.join(EXE)).find(|p| p.is_file()).ok_or_else(|| format!("There's no {EXE} in that download. Is it the one for this system?"))
+        std::iter::once(dir.clone()).chain(inner).map(|d| d.join(EXE)).find(|p| p.is_file()).ok_or_else(|| format!("Spotify's download has no {EXE} in it."))
     }
 
     pub async fn save_key(&self, exe: &Path, key: &str) -> Result<(), String> {
-        let key = key.trim();
-        if key.is_empty() || key.len() > 4096 || !key.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err("That doesn't look like a Soloist API key.".into());
-        }
+        let key = check_key(key)?;
         self.stop().await;
         std::fs::create_dir_all(&self.data).map_err(|e| e.to_string())?;
         // Over stdin: arguments show up in process lists.
@@ -227,14 +258,14 @@ async fn run(mut child: Child, port: PathBuf, mut rx: mpsc::UnboundedReceiver<Va
     };
     let message = match exit.map(|s| s.ok().and_then(|s| s.code())) {
         None => String::new(),
-        Some(Some(10)) => "This Soloist build has expired (they last 90 days). Download the new one.".into(),
+        Some(Some(10)) => "This Soloist build has expired (they last 90 days). Kaiku couldn't replace it.".into(),
         Some(code) => {
             for d in drains {
                 let _ = tokio::time::timeout(Duration::from_secs(1), d).await;
             }
             let last = last.lock().unwrap();
             if last.contains("API key setup is incomplete") {
-                "Add your Soloist API key in Settings to play on this computer.".into()
+                "The player needs your key.".into()
             } else {
                 format!("Soloist quit ({}). {last}", code.map_or("killed".into(), |c| format!("code {c}")))
             }
@@ -314,22 +345,10 @@ mod tests {
         assert!(p.send(json!({})).await.is_err());
     }
 
-    #[tokio::test]
-    async fn installs_the_newest_download() {
-        let (_, data) = fake("install", "");
-        let d = data.parent().unwrap();
-        assert!(newest_archive(d).is_none());
-        for (i, name) in ["soloist_release_x86_64.tar.gz", "soloist_release_x86_64 (1).tar.gz"].iter().enumerate() {
-            std::fs::write(d.join("soloist"), i.to_string()).unwrap();
-            assert!(std::process::Command::new("tar").current_dir(d).args(["-czf", name, "soloist"]).status().unwrap().success());
-            let t = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1000 + i as u64);
-            std::fs::File::options().write(true).open(d.join(name)).unwrap().set_modified(t).unwrap();
-        }
-        let (p, _rx) = player(data.clone());
-        let exe = p.install(&newest_archive(d).unwrap()).await.unwrap();
-        assert_eq!(std::fs::read_to_string(exe).unwrap(), "1");
-        std::fs::write(d.join("bad.zip"), "x").unwrap();
-        assert!(p.install(&d.join("bad.zip")).await.is_err());
+    #[test]
+    fn replaces_only_our_own_old_builds() {
+        let s = |fetched| Settings { fetched, ..Default::default() };
+        assert!(!s(0).stale() && !s(now()).stale() && s(now() - 61 * 86400).stale());
     }
 
     #[tokio::test]
@@ -350,4 +369,17 @@ mod tests {
         assert!(!std::fs::read_to_string(data.join("args")).unwrap().contains("abc123"));
         assert!(p.save_key(s.soloist.as_ref().unwrap(), "two words").await.is_err());
     }
+}
+
+/// Runs everywhere: the one check that Spotify's real download unpacks on this system.
+#[cfg(test)]
+#[tokio::test]
+async fn downloads_the_real_player() {
+    let dir = std::env::temp_dir().join(format!("kaiku-download-{}", std::process::id()));
+    let p = Soloist::new(dir.join("data"), Arc::new(|_| {}));
+    // Twice: renewing replaces the files already there.
+    for _ in 0..2 {
+        assert!(p.download().await.unwrap().is_file());
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }

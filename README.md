@@ -1,6 +1,6 @@
 # Kaiku
 
-A desktop music player for Spotify Premium, written in Rust (Tauri 2) with a plain HTML, CSS and JavaScript interface. It has its own design and is not made or endorsed by Spotify.
+A Windows music player for Spotify Premium, written in Rust (Tauri 2) with a plain HTML, CSS and JavaScript interface. It has its own design and is not made or endorsed by Spotify.
 
 ![Home, with sample data](docs/home.png)
 
@@ -12,8 +12,8 @@ A desktop music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 - **Search** every type, browse by genre, or paste a Spotify link
 - **Stats**: top artists and tracks for 4 weeks, 6 months or a year, saved as a playlist in one click; recent plays
 - **Customize**: ready-made looks down to pure black, darkness, cover glow, glass blur, text size, compact lists, accent color, simple effects for slow computers
-- **Equalizer** (Windows): 10 bands and presets, through the free [Equalizer APO](https://sourceforge.net/projects/equalizerapo/). It changes all sound on the computer while Kaiku is open
-- Sidebars that shrink or hide, full-screen player, tray icon that keeps music playing (Windows and macOS)
+- **Equalizer**: 10 bands and presets, through the free [Equalizer APO](https://sourceforge.net/projects/equalizerapo/). It changes all sound on the computer while Kaiku is open
+- Sidebars that shrink or hide, full-screen player, tray icon that keeps music playing
 - Sleep timer, always-on-top mini player, media keys, keyboard shortcuts
 - Updates itself: a button appears when a new version is out
 
@@ -22,13 +22,12 @@ A desktop music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 Kaiku walks you through it on first start, with buttons that open the right pages and copy what you need:
 
 1. Create a free app ID on Spotify's developer site, paste it and sign in.
-2. Download [Soloist](https://developer.spotify.com/personal/documentation/soloist), Spotify's official background player. Its terms don't allow bundling it. Kaiku finds it in your Downloads folder and unpacks it.
-3. Paste a Soloist API key.
-4. Pick Kaiku once in Spotify on a phone on the same Wi-Fi.
+2. Paste your player key. Kaiku then downloads [Soloist](https://developer.spotify.com/personal/documentation/soloist), Spotify's official background player, straight from Spotify.
+3. Play a song in the Spotify app on the same network and pick Kaiku in its device list, once.
 
-Steps 2 to 4 are only for sound on this computer. Skip them to control other devices.
+Steps 2 and 3 are only for sound on this computer. Skip them to control other devices.
 
-Soloist runs on Windows x64, Apple Silicon Macs and Linux. Each build stops working after 90 days; Settings shows a Renew button when that happens. Spotify sign-in lasts 6 months.
+Soloist builds stop working after 90 days, so Kaiku replaces its copy after 60. If the player crashes, Kaiku restarts it up to 3 times. Spotify sign-in lasts 6 months. Windows on ARM has no Soloist build.
 
 ## What Spotify doesn't let other apps do
 
@@ -38,7 +37,7 @@ Removing a track from a playlist removes every copy of it in that playlist; the 
 
 ## Develop
 
-Needs Rust 1.88+. On Linux: `libwebkit2gtk-4.1-dev librsvg2-dev`.
+Needs Rust 1.88+. Only Windows is released, but it also runs on Linux for development: `libwebkit2gtk-4.1-dev librsvg2-dev`.
 
 ```sh
 cd src-tauri && cargo run     # run
@@ -46,15 +45,15 @@ cd src-tauri && cargo test    # login, limits, Soloist bridge
 node test.js                  # interface, needs Playwright
 ```
 
-Every push tests the app and puts installers in a draft release named after the version. The Windows setup file ends in `-setup.exe`.
+Every push tests the app on Windows and puts the setup file in a draft release named after the version. The Soloist process tests use shell scripts, so run `cargo test` on Linux too when you change `soloist.rs`.
 
 ## Release and updates
 
-1. Once: add the update signing key as the Actions secret `TAURI_SIGNING_PRIVATE_KEY`, and keep a backup. Installed apps only accept updates signed with this key. Without the secret, installers build but can't be offered as updates.
+1. Once: add the update signing key as the Actions secret `TAURI_SIGNING_PRIVATE_KEY`, and keep a backup. Installed apps only accept updates signed with this key. Without the secret, the setup file builds but can't be offered as updates.
 2. For each new version, raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push.
 3. When the build finishes, open Releases and publish the draft. Installed apps offer it within 6 hours, or at next start.
 
-Installed apps read `latest.json` from the latest release without signing in, so updates only work while this repository is public. On Linux, only the AppImage updates itself.
+Installed apps read `latest.json` from the latest release without signing in, so updates only work while this repository is public.
 
 ## Notes
 

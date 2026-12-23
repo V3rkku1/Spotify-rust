@@ -6,7 +6,7 @@ mod spotify;
 use serde_json::{Value, json};
 use soloist::{Settings, Soloist};
 use spotify::{ApiError, Spotify, write_private};
-use std::{path::{Path, PathBuf}, sync::{Arc, Mutex}};
+use std::{path::PathBuf, sync::{Arc, Mutex}};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
@@ -33,7 +33,7 @@ impl Config {
 async fn status(sp: State<'_, Spotify>, cfg: State<'_, Config>) -> Result<Value, ()> {
     let (client_id, logged_in) = sp.status().await;
     let s = cfg.get();
-    Ok(json!({"client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "normalization": s.normalization, "exclusive": s.exclusive, "tray": s.tray, "eq": s.eq, "eq_ready": eq::folder().is_some(), "os": std::env::consts::OS}))
+    Ok(json!({"client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "tray": s.tray, "eq": s.eq, "eq_ready": eq::folder().is_some(), "os": std::env::consts::OS}))
 }
 
 #[tauri::command]
@@ -51,9 +51,27 @@ async fn api(sp: State<'_, Spotify>, method: String, path: String, body: Option<
     sp.request(&method, &path, body, jpeg).await
 }
 
+/// Downloads Soloist when it's missing, old or `fresh` is asked for. A failed renewal keeps the old one.
+async fn ready(p: &Soloist, cfg: &Config, fresh: bool) -> Result<Settings, String> {
+    let s = cfg.get();
+    let missing = s.exe().is_none();
+    if !(missing || fresh || s.stale()) {
+        return Ok(s);
+    }
+    match p.download().await {
+        Ok(exe) => {
+            let s = Settings { soloist: Some(exe), fetched: soloist::now(), ..cfg.get() };
+            cfg.set(s.clone())?;
+            Ok(s)
+        }
+        Err(e) if missing || fresh => Err(e),
+        Err(_) => Ok(s),
+    }
+}
+
 #[tauri::command]
-async fn player_start(p: State<'_, Soloist>, cfg: State<'_, Config>) -> Result<(), String> {
-    p.start(&cfg.get()).await
+async fn player_start(p: State<'_, Soloist>, cfg: State<'_, Config>, fresh: bool) -> Result<(), String> {
+    p.start(&ready(&p, &cfg, fresh).await?).await
 }
 
 #[tauri::command]
@@ -61,35 +79,15 @@ async fn player_send(p: State<'_, Soloist>, cmd: Value) -> Result<(), String> {
     p.send(cmd).await
 }
 
+/// First setup in one go: download, save the key, start.
 #[tauri::command]
 async fn player_key(p: State<'_, Soloist>, cfg: State<'_, Config>, key: String) -> Result<(), String> {
-    let s = cfg.get();
-    p.save_key(&s.exe().ok_or("Choose the Soloist file first.")?, &key).await?;
-    p.start(&s).await
-}
-
-#[tauri::command]
-async fn player_pick(p: State<'_, Soloist>, cfg: State<'_, Config>) -> Result<bool, String> {
-    let Some(f) = rfd::AsyncFileDialog::new().set_title("Choose the Soloist download").pick_file().await else { return Ok(false) };
-    use_player(&p, &cfg, f.path()).await
-}
-
-/// Sets up the Soloist download found in the Downloads folder. False when there is none.
-#[tauri::command]
-async fn player_find(app: AppHandle, p: State<'_, Soloist>, cfg: State<'_, Config>) -> Result<bool, String> {
-    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
-    match soloist::newest_archive(&dir) {
-        Some(file) => use_player(&p, &cfg, &file).await,
-        None => Ok(false),
-    }
-}
-
-async fn use_player(p: &Soloist, cfg: &Config, file: &Path) -> Result<bool, String> {
-    let exe = if soloist::is_archive(file) { p.install(file).await? } else { file.to_path_buf() };
-    let s = Settings { soloist: Some(exe), ..cfg.get() };
+    soloist::check_key(&key)?;
+    let s = ready(&p, &cfg, false).await?;
+    p.save_key(&s.exe().ok_or("The player is missing. Try again.")?, &key).await?;
+    let s = Settings { key: true, ..cfg.get() };
     cfg.set(s.clone())?;
-    p.start(&s).await?;
-    Ok(true)
+    p.start(&s).await
 }
 
 #[tauri::command]
@@ -243,17 +241,14 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_pick, player_find, player_options, set_tray, set_eq, open_spotify, mini, update_check, update_install
+            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_eq, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")
-        .run(|app, e| match e {
-            tauri::RunEvent::Exit => {
+        .run(|app, e| {
+            if let tauri::RunEvent::Exit = e {
                 eq_active(&app.state::<Config>(), false);
                 tauri::async_runtime::block_on(app.state::<Soloist>().stop());
             }
-            #[cfg(target_os = "macos")]
-            tauri::RunEvent::Reopen { .. } => show(app),
-            _ => {}
         });
 }
