@@ -40,10 +40,12 @@ function fake() {
   window.entity = i => { const t = track(i); return { uri: t.uri, entity_type: 'track', decorations: { identity: { name: t.name }, playback: { duration_ms: t.duration_ms, content_ratings: [] }, visual_identity: { cover: [{ url: t.album.images[0].url, size: 'large' }] }, parent: { entity: { uri: t.album.uri, decorations: { identity: { name: t.album.name } } } }, creators: [{ entity: { uri: t.artists[0].uri, decorations: { identity: { name: t.artists[0].name } } } }] } } }
   let logged = !location.search.includes('out')
   window.__TAURI__ = {
+    window: { getCurrentWindow: () => ({ minimize: () => calls.push(['minimize']), toggleMaximize() {}, close() {} }) },
     event: { listen: async (n, f) => { (on[n] ??= []).push(f) } },
     core: { invoke: async (cmd, a) => {
       calls.push([cmd, structuredClone(a)])
       if (cmd == 'status') return { client_id: '', logged_in: logged, soloist: '/opt/soloist', normalization: 'auto', exclusive: false }
+      if (cmd == 'update_check') return '9.9.9'
       if (cmd == 'login') { if (a.clientId.length != 32) throw { status: 400, message: 'A Client ID is 32 letters and digits.' }; logged = true }
       if (cmd == 'api') return structuredClone(answer(a.method, a.path))
     } },
@@ -157,9 +159,20 @@ function fake() {
     await p.click('#settings'); await p.waitForSelector('#dlg >> text=Volume levelling'); await shot(p, 'settings')
     await p.selectOption('#dlg select >> nth=1', 'light'); await p.click('#dlg >> text=Done')
     await go(p, '#/home', '.card'); await shot(p, 'light')
-    await p.setViewportSize({ width: 340, height: 600 }); assert(await p.isHidden('main')); await shot(p, 'mini')
-    const r = await p.evaluate(() => [document.documentElement.scrollWidth, document.querySelector('#deck').scrollHeight])
+    await p.setViewportSize({ width: 340, height: 600 }); assert(await p.isHidden('main')); assert(await p.isVisible('#play') && await p.isVisible('#mini') && await p.isVisible('#close')); await shot(p, 'mini')
+    const r = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])
     assert(r[0] <= 340 && r[1] <= 600, 'overflow ' + r)
+  })
+  await test('sidebar: kinds, drop on a playlist, panel toggle, update', async () => {
+    await p.setViewportSize({ width: 1280, height: 820 })
+    await go(p, '#/album/al1', '#page .track')
+    await p.dragAndDrop('#page .track >> nth=1', '#shelf >> text=Kitchen loud')
+    await p.waitForSelector('text=Added to Kitchen loud')
+    assert.deepEqual((await last(p, '/playlists/p1/items'))[1].body, { uris: ['spotify:track:t1'] })
+    await p.click('#kinds >> text=Albums'); await p.waitForSelector('#shelf >> text=Copper Sky')
+    await p.click('#view'); assert(await p.isHidden('#panel')); await p.click('#view'); assert(await p.isVisible('#panel'))
+    await p.click('#min'); assert(await last(p, 'minimize'))
+    await p.click('text=Update to 9.9.9'); assert(await last(p, 'update_install'))
   })
   const q = await open('?out')
   await test('sign-in shows errors, then loads', async () => {

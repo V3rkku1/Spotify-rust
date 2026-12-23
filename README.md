@@ -12,6 +12,7 @@ A desktop music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 - **Search** every type, browse by genre, or paste a Spotify link
 - **Stats**: top artists and tracks for 4 weeks, 6 months or a year, saved as a playlist in one click; recent plays
 - Sleep timer, always-on-top mini player, media keys, keyboard shortcuts, dark and light themes, accent color
+- Updates itself: a button appears when a new version is out
 
 ## Setup (once)
 
@@ -36,6 +37,16 @@ cd src-tauri && cargo test    # login, limits, Soloist bridge
 node test.js                  # interface, needs Playwright
 ```
 
-Every push builds installers (Actions, Artifacts). Pushing a `v*` tag publishes a release.
+Every push builds installers (Actions, Artifacts); the Windows setup file ends in `-setup.exe`.
+
+## Release and updates
+
+1. Once: add the update signing key as the Actions secret `TAURI_SIGNING_PRIVATE_KEY`, and keep a backup. Installed apps only accept updates signed with this key. Without the secret, installers build but can't be offered as updates.
+2. Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`.
+3. Push a matching tag, such as `v0.2.0`.
+
+Installed apps read `latest.json` from the latest release without signing in, so updates only work while this repository is public. On Linux, only the AppImage updates itself.
+
+## Notes
 
 The login token is stored in a file only your user account can read, not in the system keychain. Soloist's local control port has no password, so other programs on the computer could control playback.

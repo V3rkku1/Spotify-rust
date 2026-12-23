@@ -1,0 +1,55 @@
+// The "liquid" parts: colour glow from the cover, and edge refraction under the player dock.
+import { $ } from './core.js'
+
+/** Tints the background with the cover's strongest colour. Falls back to the accent. */
+export function ambient(src) {
+  const root = document.documentElement.style
+  const reset = () => ['--glow', '--glow2', '--glow3'].forEach(v => root.removeProperty(v))
+  if (!src) return reset()
+  const img = new Image()
+  img.crossOrigin = 'anonymous'
+  img.onerror = reset
+  img.onload = () => {
+    const c = document.createElement('canvas'), n = c.width = c.height = 16, g = c.getContext('2d')
+    g.drawImage(img, 0, 0, n, n)
+    let d
+    try { d = g.getImageData(0, 0, n, n).data } catch { return reset() }
+    // Average hue as a vector, weighted by how colourful each pixel is.
+    let x = 0, y = 0
+    for (let i = 0; i < d.length; i += 4) { x += d[i] - (d[i + 1] + d[i + 2]) / 2; y += (d[i + 1] - d[i + 2]) * Math.sqrt(3) / 2 }
+    const hue = Math.atan2(y, x) * 180 / Math.PI, strength = Math.min(1, Math.hypot(x, y) / (n * n * 40))
+    const color = (turn, l) => `hsl(${hue + turn} ${Math.round(15 + strength * 50)}% ${l}%)`
+    root.setProperty('--glow', color(0, 46)); root.setProperty('--glow2', color(48, 40)); root.setProperty('--glow3', color(-55, 38))
+  }
+  img.src = src
+}
+
+// Only Chromium (Windows) accepts an SVG filter as a backdrop. Elsewhere the CSS blur stays.
+if (window.chrome || navigator.userAgent.includes('Chrome')) {
+  const NS = 'http://www.w3.org/2000/svg', dock = $('#dock')
+  const make = (tag, attrs, ...kids) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.append(...kids); return e }
+  const image = make('feImage', { result: 'map', x: 0, y: 0, preserveAspectRatio: 'none' })
+  document.body.append(make('svg', { width: 0, height: 0, 'aria-hidden': 'true', class: 'defs' }, make('filter', { id: 'lens', x: 0, y: 0, width: '100%', height: '100%', filterUnits: 'objectBoundingBox', 'color-interpolation-filters': 'sRGB' }, image, make('feDisplacementMap', { in: 'SourceGraphic', in2: 'map', scale: 56, xChannelSelector: 'R', yChannelSelector: 'G' }))))
+  const bend = () => {
+    const w = dock.offsetWidth, h = dock.offsetHeight, r = 32, bezel = 26
+    const c = document.createElement('canvas'); c.width = w / 2; c.height = h / 2
+    const g = c.getContext('2d'), px = g.createImageData(c.width, c.height)
+    for (let j = 0; j < c.height; j++) for (let i = 0; i < c.width; i++) {
+      // Distance to the rounded edge, and the direction pointing at it.
+      const x = i * 2 - w / 2, y = j * 2 - h / 2, qx = Math.abs(x) - w / 2 + r, qy = Math.abs(y) - h / 2 + r
+      const corner = qx > 0 && qy > 0, len = Math.hypot(qx, qy) || 1
+      const depth = r - (corner ? len : Math.max(qx, qy))
+      const pull = depth < bezel ? (1 - Math.max(0, depth) / bezel) ** 2 : 0
+      const nx = corner ? qx / len : +(qx > qy), ny = corner ? qy / len : +(qx <= qy), k = (j * c.width + i) * 4
+      px.data[k] = 128 - Math.sign(x) * nx * pull * 127
+      px.data[k + 1] = 128 - Math.sign(y) * ny * pull * 127
+      px.data[k + 2] = 128
+      px.data[k + 3] = 255
+    }
+    g.putImageData(px, 0, 0)
+    image.setAttribute('href', c.toDataURL())
+    image.setAttribute('width', w); image.setAttribute('height', h)
+  }
+  new ResizeObserver(bend).observe(dock)
+  document.documentElement.classList.add('lens')
+}

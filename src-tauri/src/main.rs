@@ -9,6 +9,8 @@ use std::{path::PathBuf, sync::{Arc, Mutex}};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_updater::UpdaterExt;
+use tauri_plugin_window_state::StateFlags;
 
 struct Config {
     file: PathBuf,
@@ -94,11 +96,40 @@ fn open_spotify(app: AppHandle, url: String) -> Result<(), String> {
 #[tauri::command]
 fn mini(win: WebviewWindow, on: bool) -> Result<(), String> {
     let (w, h) = if on { (340., 600.) } else { (1280., 820.) };
-    win.set_always_on_top(on).and_then(|_| win.set_size(LogicalSize::new(w, h))).map_err(|e| e.to_string())
+    win.unmaximize().and_then(|_| win.set_always_on_top(on)).and_then(|_| win.set_size(LogicalSize::new(w, h))).map_err(|e| e.to_string())
+}
+
+/// The newer version's number, if there is one.
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Result<Option<String>, String> {
+    let found = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+    Ok(found.map(|u| u.version))
+}
+
+/// Downloads, verifies the signature, installs and restarts.
+#[tauri::command]
+async fn update_install(app: AppHandle, p: State<'_, Soloist>, cfg: State<'_, Config>) -> Result<(), String> {
+    let text = |e: tauri_plugin_updater::Error| e.to_string();
+    let Some(new) = app.updater().map_err(text)?.check().await.map_err(text)? else { return Ok(()) };
+    let file = new.download(|_, _| {}, || {}).await.map_err(text)?;
+    // Windows installs by ending this process at once, so stop Soloist first.
+    p.stop().await;
+    if let Err(e) = new.install(file) {
+        let _ = p.start(&cfg.get()).await;
+        return Err(e.to_string());
+    }
+    app.restart()
 }
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize().and_then(|_| w.set_focus());
+            }
+        }))
+        .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -127,7 +158,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_pick, player_options, open_spotify, mini
+            status, login, logout, api, player_start, player_send, player_key, player_pick, player_options, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")

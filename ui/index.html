@@ -5,29 +5,47 @@
 <title>Kaiku</title>
 <link rel="stylesheet" href="style.css">
 <body>
-<aside id="deck" aria-label="Player">
-  <header><img src="icon.svg" alt="" width="28" height="28"><b>Kaiku</b><span id="quality"></span></header>
-  <div id="art"></div>
-  <div id="now"><div><a id="title">Nothing playing</a><p id="by">Pick something to start</p></div><button id="like" aria-label="Save" hidden></button></div>
-  <div id="time"><input id="seek" type="range" min="0" max="1" value="0" step="1000" aria-label="Position" disabled><span id="pos">0:00</span><span id="dur">0:00</span></div>
-  <div id="controls">
-    <button id="shuffle" aria-label="Shuffle"></button><button id="prev" aria-label="Previous"></button>
-    <button id="play" aria-label="Play"></button><button id="next" aria-label="Next"></button><button id="repeat" aria-label="Repeat"></button>
-  </div>
-  <div id="volume"><button id="mute" aria-label="Mute"></button><input id="vol" type="range" min="0" max="100" value="50" aria-label="Volume"></div>
-  <section id="upnext"><h2>Up next <a href="#/queue">See all</a></h2><div></div></section>
-  <footer><button id="device"></button><button id="sleep" aria-label="Sleep timer"></button><button id="mini" aria-label="Mini player"></button></footer>
+<div id="glow" aria-hidden="true"><i></i><i></i><i></i></div>
+<nav data-tauri-drag-region>
+  <span id="brand" data-tauri-drag-region><img src="icon.svg" alt="" width="26" height="26"><b>Kaiku</b></span>
+  <button id="back" aria-label="Back"></button><button id="fwd" aria-label="Forward"></button>
+  <span class="gap" data-tauri-drag-region></span>
+  <a href="#/home">Home</a>
+  <input id="q" class="glass" type="search" placeholder="Search, or paste a Spotify link" aria-label="Search">
+  <a href="#/stats/short_term">Your stats</a>
+  <span class="gap" data-tauri-drag-region></span>
+  <button id="update" class="solid" hidden></button>
+  <button id="settings" aria-label="Settings"></button>
+  <span id="window"><button id="min" aria-label="Minimize"></button><button id="max" aria-label="Maximize"></button><button id="close" aria-label="Close"></button></span>
+</nav>
+<aside id="side" class="glass" aria-label="Library">
+  <header><a href="#/library/playlists">Your library</a><button id="add" aria-label="New playlist"></button></header>
+  <div id="kinds"></div>
+  <div id="shelf"></div>
 </aside>
-<main>
-  <nav>
-    <button id="back" aria-label="Back"></button><button id="fwd" aria-label="Forward"></button>
-    <a href="#/home">Home</a><a href="#/library/playlists">Library</a><a href="#/stats/short_term">Your stats</a>
-    <input id="q" type="search" placeholder="Search, or paste a Spotify link" aria-label="Search">
-    <button id="settings" aria-label="Settings"></button>
-  </nav>
-  <div id="page" tabindex="-1"></div>
-</main>
-<div id="menu" popover role="menu"></div>
-<dialog id="dlg"></dialog>
+<main id="page" tabindex="-1"></main>
+<aside id="panel" class="glass" aria-label="Now playing">
+  <header><b>Now playing</b><span id="quality"></span></header>
+  <div id="art"></div>
+  <div id="big"></div>
+  <section id="upnext"><h2>Up next <a href="#/queue">See all</a></h2><div></div></section>
+</aside>
+<footer id="dock" class="glass" aria-label="Player">
+  <div id="now"><div id="thumb"></div><div><a id="title">Nothing playing</a><p id="by">Pick something to start</p></div><button id="like" aria-label="Save" hidden></button></div>
+  <div id="center">
+    <div id="controls">
+      <button id="shuffle" aria-label="Shuffle"></button><button id="prev" aria-label="Previous"></button>
+      <button id="play" aria-label="Play"></button><button id="next" aria-label="Next"></button><button id="repeat" aria-label="Repeat"></button>
+    </div>
+    <div id="time"><span id="pos">0:00</span><input id="seek" type="range" min="0" max="1" value="0" step="1000" aria-label="Position" disabled><span id="dur">0:00</span></div>
+  </div>
+  <div id="tools">
+    <button id="device"></button><button id="sleep" aria-label="Sleep timer"></button>
+    <button id="mute" aria-label="Mute"></button><input id="vol" type="range" min="0" max="100" value="50" aria-label="Volume">
+    <button id="view" aria-label="Now playing panel"></button><button id="mini" aria-label="Mini player"></button>
+  </div>
+</footer>
+<div id="menu" class="glass" popover role="menu"></div>
+<dialog id="dlg" class="glass"></dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>

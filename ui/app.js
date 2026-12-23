@@ -1,4 +1,5 @@
 import { $, h, icon, toast, act, api, get, write, forget, invoke, norm, pic, time, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
+import './glass.js'
 import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, setSignedIn, loadQueue } from './player.js'
 
 let me = {}
@@ -52,6 +53,7 @@ const trackMenu = (t, extra = []) => [
 ]
 
 // ---- pieces
+let dragged
 function row(t, n, { onplay, extra, heart, album = true }) {
   const by = t.artists.length ? t.artists : t.album ? [t.album] : []
   const more = (x, y) => menu(x, y, trackMenu(t, extra))
@@ -59,7 +61,7 @@ function row(t, n, { onplay, extra, heart, album = true }) {
   const done = t.resume?.fully_played ? 1 : (t.resume?.resume_position_ms ?? 0) / t.dur
   const progress = done > 0 && h('i')
   if (progress) progress.style.width = done * 100 + '%'
-  const el = h('.track', { ondblclick: go, oncontextmenu: e => { e.preventDefault(); more(e.clientX, e.clientY) } },
+  const el = h('.track', { draggable: true, ondragstart: e => { dragged = t.uri; e.dataTransfer.setData('text/plain', link(t.uri)) }, ondragend: () => { dragged = null }, ondblclick: go, oncontextmenu: e => { e.preventDefault(); more(e.clientX, e.clientY) } },
     h('button.num', { ariaLabel: `Play ${t.name}`, onclick: go }, h('span', null, n), icon('play', true)),
     pic(t.images, 42),
     h('.cell', null, h('.name.cell', { title: t.name }, t.name), h('p', null, t.explicit && h('span.e', { title: 'Explicit' }, 'E'), by.flatMap((a, i) => [i ? ', ' : '', h('a', { href: hrefOf(a.uri) }, a.name)])), progress && h('.bar100', null, progress)),
@@ -250,11 +252,10 @@ const PAGES = {
       }) })
       if (mine) nodes.forEach((el, k) => {
         const at = all[k].at
-        el.draggable = true
-        el.ondragstart = e => { from = at; e.dataTransfer.setData('text/plain', link(all[k].uri)) }
+        el.addEventListener('dragstart', () => { from = at })
         el.ondragover = e => { if (from != null) { e.preventDefault(); el.classList.add(from < at ? 'under' : 'over') } }
         el.ondragleave = () => el.classList.remove('over', 'under')
-        el.ondragend = () => { from = null }
+        el.addEventListener('dragend', () => { from = null })
         el.ondrop = act(async e => {
           e.preventDefault(); el.classList.remove('over', 'under')
           const start = from; from = null
@@ -402,7 +403,7 @@ async function settings() {
     h('h3', null, 'Appearance'), h('label', null, 'Theme', theme), h('label.check', null, color, 'Accent color'),
     h('h3', null, 'Keyboard'), h('p.dim', null, 'Space play/pause · Ctrl+←/→ skip · Shift+←/→ seek 10 s · Ctrl+↑/↓ volume · M mute · L save · Ctrl+K search'),
     h('h3', null, 'Account'), h('p.dim', null, me.display_name ?? ''), h('p.dim', null, 'Music, artwork and metadata provided by Spotify. Kaiku is not made or endorsed by Spotify.'),
-    h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Done'), h('button.quiet', { onclick: act(async () => { await invoke('logout'); forget(); setSignedIn(false); $('#dlg').close(); signIn(s.client_id) }) }, 'Sign out')))
+    h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Done'), h('button.quiet', { onclick: act(() => lookForUpdate(true)) }, 'Check for updates'), h('button.quiet', { onclick: act(async () => { await invoke('logout'); forget(); setSignedIn(false); $('#dlg').close(); signIn(s.client_id) }) }, 'Sign out')))
   addEventListener('playing', update)
 }
 addEventListener('settings', act(settings))
@@ -417,13 +418,44 @@ function look(change) {
   document.documentElement.style.setProperty('--on', r * .3 + g * .59 + b * .11 > 120 ? '#1a0f0b' : '#fff')
 }
 
+// ---- library sidebar
+const KINDS = { playlists: ['Playlists', '/me/playlists?limit=50'], albums: ['Albums', '/me/albums?limit=50', i => i.album], artists: ['Artists', '/me/following?type=artist&limit=50'], shows: ['Podcasts', '/me/shows?limit=50', i => i.show] }
+let kind = 'playlists'
+async function shelf() {
+  const mine = kind, [, path, open = i => i] = KINDS[mine]
+  $('#kinds').replaceChildren(...Object.entries(KINDS).map(([k, v]) => h('button.chip', { ariaPressed: k === mine, onclick: () => { kind = k; shelf() } }, v[0])))
+  try {
+    const r = await get(path), list = r.artists ?? r
+    if (mine !== kind) return
+    $('#shelf').replaceChildren(
+      ...mine === 'playlists' ? [h('a.item.liked', { href: '#/library/tracks' }, pic(null, 44, 'heart'), h('div', null, h('b', null, 'Liked songs'), h('p', null, 'Your saved tracks')))] : [],
+      ...list.items.filter(Boolean).map(open).map(x => {
+        const el = h(x.type === 'artist' ? 'a.item.round' : 'a.item', { href: hrefOf(x.uri), title: x.name, ondblclick: act(() => play({ context: x.uri })) }, pic(x.images, 44), h('div', null, h('b', null, x.name), h('p', null, subtitle(x))))
+        el.dataset.uri = x.uri
+        if (x.type === 'playlist' && canEdit(x)) {
+          el.ondragover = e => { if (/^spotify:(track|episode):/.test(dragged)) { e.preventDefault(); el.classList.add('drop') } }
+          el.ondragleave = () => el.classList.remove('drop')
+          el.ondrop = act(async e => { e.preventDefault(); el.classList.remove('drop'); await write('POST', `/playlists/${x.id}/items`, { uris: [dragged] }); toast(`Added to ${x.name}`) })
+        }
+        return el
+      }),
+      list.next ? h('a.item', { href: `#/library/${mine}` }, icon('more'), 'Show all') : '')
+    mark()
+  } catch (e) { $('#shelf').replaceChildren(empty(e.message ?? String(e), h('button.quiet', { onclick: shelf }, 'Try again'))) }
+}
+const mark = () => document.querySelectorAll('#shelf .item').forEach(a => { a.ariaCurrent = a.hash === location.hash ? 'page' : null; a.classList.toggle('playing', !!S.context && a.dataset.uri === S.context) })
+addEventListener('playing', mark)
+addEventListener('library', shelf)
+
 // ---- navigation
+const win = window.__TAURI__.window.getCurrentWindow()
 let visit = 0
 async function route() {
   const mine = ++visit
   const [name = 'home', ...args] = location.hash.slice(2).split('/').filter(Boolean).map(decodeURIComponent)
   document.querySelectorAll('nav a').forEach(a => { a.ariaCurrent = a.hash.split('/')[1] === name ? 'page' : null })
   if (name === 'search' && document.activeElement !== $('#q')) $('#q').value = args[1] ?? ''
+  mark()
   page.replaceChildren(wait())
   let kids
   try { kids = await (PAGES[name] ?? PAGES.home)(...args) } catch (e) { kids = [empty(e?.message ?? String(e), h('button.quiet', { onclick: route }, 'Try again'))] }
@@ -446,7 +478,7 @@ $('#q').oninput = () => {
     now[1] === 'search' ? (history.replaceState(null, '', to), route()) : location.hash = to
   }, 450)
 }
-for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', act(settings)]]) { $(id).append(icon(name)); $(id).onclick = fn }
+for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', act(settings)], ['#add', 'add', () => editPlaylist()], ['#min', 'min', () => win.minimize()], ['#max', 'max', () => win.toggleMaximize()], ['#close', 'close', () => win.close()]]) { $(id).append(icon(name)); $(id).onclick = fn }
 
 addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey
@@ -462,8 +494,33 @@ async function begin() {
   forget()
   me = await get('/me', 1440)
   setSignedIn(true)
+  shelf()
   route()
 }
+// Behave like an app, not a web page: no browser menu, no reload keys.
+addEventListener('contextmenu', e => { if (!e.target.closest('input, textarea')) e.preventDefault() })
+addEventListener('keydown', e => { if (e.key === 'F5' || (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') e.preventDefault() })
+document.documentElement.classList.toggle('mac', navigator.platform.startsWith('Mac'))
+const panel = off => { document.body.classList.toggle('solo', off); $('#view').classList.toggle('on', !off); localStorage.solo = off ? 1 : '' }
+panel(!!localStorage.solo)
+$('#view').onclick = () => panel(!document.body.classList.contains('solo'))
+
+// ---- updates
+async function lookForUpdate(loud) {
+  const v = await invoke('update_check')
+  if (v) { $('#update').textContent = `Update to ${v}`; $('#update').hidden = false }
+  if (loud) toast(v ? `Version ${v} is ready` : 'You have the newest version')
+}
+$('#update').onclick = async () => {
+  $('#update').disabled = true
+  $('#update').textContent = 'Updating…'
+  try { await invoke('update_install') } catch (e) { toast(`Update failed: ${e}`); $('#update').textContent = 'Try update again' }
+  $('#update').disabled = false
+}
+const quietly = () => lookForUpdate().catch(() => {}) // offline or no release yet: try again later
+quietly()
+setInterval(quietly, 6 * 3600e3)
+
 look({})
 const st = await invoke('status')
 if (st.soloist) act(startEngine)()

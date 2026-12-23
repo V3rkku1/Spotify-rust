@@ -1,4 +1,5 @@
 // Playback state and controls. Soloist pushes events when this computer plays; other devices are polled.
+import { ambient } from './glass.js'
 import { $, h, icon, toast, act, api, invoke, listen, norm, pic, pick, time, menu, under, hrefOf, write } from './core.js'
 
 export const S = { item: null, context: null, playing: false, pos: 0, at: 0, speed: 0, volume: 50, shuffle: false, repeat: 'off', device: null, local: false, queue: [], quality: null, liked: false }
@@ -184,7 +185,8 @@ export function draw() {
   t?.album?.uri ? $('#title').href = hrefOf(t.album.uri) : $('#title').removeAttribute('href')
   $('#by').replaceChildren(...t ? (t.artists.length ? t.artists : t.album ? [t.album] : []).flatMap((a, i) => [i ? ', ' : '', h('a', { href: hrefOf(a.uri) }, a.name)]) : ['Pick something to start'])
   const src = pick(t?.images, 600)
-  if (src !== art || !$('#art').firstChild) { art = src; $('#art').replaceChildren(src ? h('img', { src, alt: '' }) : icon('note')) }
+  if (src !== art || !$('#art').firstChild) { art = src; $('#art').replaceChildren(src ? h('img', { src, alt: '' }) : icon('note')); $('#thumb').replaceChildren(pic(t?.images, 60)); ambient(pick(t?.images, 60)) }
+  $('#big').replaceChildren(h('b', null, t?.name ?? 'Nothing playing'), h('p', null, t?.artists.map(a => a.name).join(', ') || t?.album?.name || ''))
   document.title = t && S.playing ? `${t.name} · Kaiku` : 'Kaiku'
   const q = S.quality
   $('#quality').textContent = S.local && q && q.tier !== 'unknown' ? { low: 'Low', normal: 'Normal', high: 'High', very_high: 'Very high', lossless: `Lossless${q.source_bit_depth ? ` ${q.source_bit_depth}-bit` : ''}` }[q.tier] ?? '' : ''
@@ -201,15 +203,17 @@ export function draw() {
   $('#upnext div').replaceChildren(...S.queue.slice(0, 8).map(q => h('.small.track', { onclick: act(() => play({ uris: [q.uri] })) }, pic(q.images, 40), h('.cell', null, h('.name', null, q.name), h('p', null, q.artists.map(a => a.name).join(', '))))))
   tick()
 }
+const fill = r => r.style.setProperty('--fill', r.value / r.max * 100 + '%')
 function tick() {
   if (dragging) return
   $('#seek').value = position()
+  fill($('#seek')); fill($('#vol'))
   $('#pos').textContent = time(position())
 }
 setInterval(tick, 500)
 addEventListener('playing', draw)
 
-put('#prev', 'prev', true); put('#next', 'next', true); put('#sleep', 'moon'); put('#mini', 'mini')
+put('#prev', 'prev', true); put('#next', 'next', true); put('#sleep', 'moon'); put('#mini', 'mini'); put('#view', 'panel')
 $('#play').onclick = act(toggle)
 $('#next').onclick = act(() => skip('next'))
 $('#prev').onclick = act(() => skip('prev'))
@@ -219,9 +223,9 @@ $('#like').onclick = act(like)
 $('#mute').onclick = act(mute)
 $('#device').onclick = act(pickDevice)
 $('#sleep').onclick = sleep
-let small = false
-$('#mini').onclick = act(async () => { await invoke('mini', { on: !small }); small = !small })
-$('#seek').oninput = () => { dragging = true; $('#pos').textContent = time(+$('#seek').value) }
+$('#mini').onclick = act(() => invoke('mini', { on: innerWidth > 760 }))
+$('#vol').oninput = () => fill($('#vol'))
+$('#seek').oninput = () => { dragging = true; fill($('#seek')); $('#pos').textContent = time(+$('#seek').value) }
 $('#seek').onchange = act(async () => { dragging = false; await seek(+$('#seek').value) })
 $('#vol').onchange = act(() => volume(+$('#vol').value))
 listen('media', ({ payload: k }) => act(() => k === 'MediaPlayPause' ? toggle() : skip(k === 'MediaTrackNext' ? 'next' : 'prev'))())
