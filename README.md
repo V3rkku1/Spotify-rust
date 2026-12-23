@@ -19,10 +19,16 @@ A desktop music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 
 ## Setup (once)
 
-1. Create an app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard) with the redirect URI `http://127.0.0.1:8000/callback` and Web API ticked. Paste its Client ID into Kaiku and sign in.
-2. To hear music on this computer, open Settings and follow "Player setup". Sound comes from [Soloist](https://developer.spotify.com/personal/documentation/soloist), Spotify's official background player. Its terms don't allow bundling it, so you download it yourself. You need its API key, and a phone with Spotify on the same Wi-Fi for the first pairing.
+Kaiku walks you through it on first start, with buttons that open the right pages and copy what you need:
 
-Soloist runs on Windows x64, Apple Silicon Macs and Linux. Each build stops working after 90 days; download the new one when Kaiku says so. Spotify sign-in lasts 6 months.
+1. Create a free app ID on Spotify's developer site, paste it and sign in.
+2. Download [Soloist](https://developer.spotify.com/personal/documentation/soloist), Spotify's official background player. Its terms don't allow bundling it. Kaiku finds it in your Downloads folder and unpacks it.
+3. Paste a Soloist API key.
+4. Pick Kaiku once in Spotify on a phone on the same Wi-Fi.
+
+Steps 2 to 4 are only for sound on this computer. Skip them to control other devices.
+
+Soloist runs on Windows x64, Apple Silicon Macs and Linux. Each build stops working after 90 days; Settings shows a Renew button when that happens. Spotify sign-in lasts 6 months.
 
 ## What Spotify doesn't let other apps do
 

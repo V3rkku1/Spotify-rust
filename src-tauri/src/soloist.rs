@@ -57,6 +57,21 @@ pub struct Soloist {
     running: Mutex<Option<Running>>,
 }
 
+pub fn is_archive(p: &Path) -> bool {
+    let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    [".zip", ".tar.gz", ".tgz", ".tar"].iter().any(|e| name.ends_with(e))
+}
+
+/// The latest Soloist download in a folder. Browsers add "(1)" to repeated names, so go by date.
+pub fn newest_archive(dir: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("soloist_release") && is_archive(&e.path()))
+        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+        .map(|e| e.path())
+}
+
 fn command(exe: &Path) -> Command {
     let mut c = Command::new(exe);
     c.kill_on_drop(true);
@@ -68,6 +83,24 @@ fn command(exe: &Path) -> Command {
 impl Soloist {
     pub fn new(data: PathBuf, emit: Emit) -> Self {
         Self { data, emit, running: Default::default() }
+    }
+
+    /// Extracts a downloaded archive into the app's own folder and returns the program in it.
+    pub async fn install(&self, archive: &Path) -> Result<PathBuf, String> {
+        self.stop().await; // Windows can't replace a running program
+        let dir = self.data.with_file_name("soloist-app");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        // Windows 10+ ships a tar that also reads zip. Name it in full: Git's tar, often first on PATH, can't.
+        let tar = match std::env::var_os("SystemRoot") {
+            Some(root) if cfg!(windows) => PathBuf::from(root).join("System32").join("tar.exe"),
+            _ => "tar".into(),
+        };
+        let out = command(&tar).arg("-xf").arg(archive).arg("-C").arg(&dir).output().await.map_err(|e| format!("Can't extract the download: {e}"))?;
+        if !out.status.success() {
+            return Err(format!("Can't extract {}. Download it again. {}", archive.display(), String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        let inner = std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().map(|e| e.path());
+        std::iter::once(dir.clone()).chain(inner).map(|d| d.join(EXE)).find(|p| p.is_file()).ok_or_else(|| format!("There's no {EXE} in that download. Is it the one for this system?"))
     }
 
     pub async fn save_key(&self, exe: &Path, key: &str) -> Result<(), String> {
@@ -279,6 +312,24 @@ mod tests {
         p.stop().await;
         assert_eq!(rx.recv().await.unwrap()["state"], "stopped");
         assert!(p.send(json!({})).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn installs_the_newest_download() {
+        let (_, data) = fake("install", "");
+        let d = data.parent().unwrap();
+        assert!(newest_archive(d).is_none());
+        for (i, name) in ["soloist_release_x86_64.tar.gz", "soloist_release_x86_64 (1).tar.gz"].iter().enumerate() {
+            std::fs::write(d.join("soloist"), i.to_string()).unwrap();
+            assert!(std::process::Command::new("tar").current_dir(d).args(["-czf", name, "soloist"]).status().unwrap().success());
+            let t = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1000 + i as u64);
+            std::fs::File::options().write(true).open(d.join(name)).unwrap().set_modified(t).unwrap();
+        }
+        let (p, _rx) = player(data.clone());
+        let exe = p.install(&newest_archive(d).unwrap()).await.unwrap();
+        assert_eq!(std::fs::read_to_string(exe).unwrap(), "1");
+        std::fs::write(d.join("bad.zip"), "x").unwrap();
+        assert!(p.install(&d.join("bad.zip")).await.is_err());
     }
 
     #[tokio::test]

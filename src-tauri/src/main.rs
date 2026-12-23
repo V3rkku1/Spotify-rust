@@ -6,7 +6,7 @@ mod spotify;
 use serde_json::{Value, json};
 use soloist::{Settings, Soloist};
 use spotify::{ApiError, Spotify, write_private};
-use std::{path::PathBuf, sync::{Arc, Mutex}};
+use std::{path::{Path, PathBuf}, sync::{Arc, Mutex}};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
@@ -69,11 +69,27 @@ async fn player_key(p: State<'_, Soloist>, cfg: State<'_, Config>, key: String) 
 }
 
 #[tauri::command]
-async fn player_pick(cfg: State<'_, Config>) -> Result<Option<PathBuf>, String> {
-    let Some(f) = rfd::AsyncFileDialog::new().set_title("Choose the Soloist program").pick_file().await else { return Ok(None) };
-    let path = f.path().to_path_buf();
-    cfg.set(Settings { soloist: Some(path.clone()), ..cfg.get() })?;
-    Ok(Some(path))
+async fn player_pick(p: State<'_, Soloist>, cfg: State<'_, Config>) -> Result<bool, String> {
+    let Some(f) = rfd::AsyncFileDialog::new().set_title("Choose the Soloist download").pick_file().await else { return Ok(false) };
+    use_player(&p, &cfg, f.path()).await
+}
+
+/// Sets up the Soloist download found in the Downloads folder. False when there is none.
+#[tauri::command]
+async fn player_find(app: AppHandle, p: State<'_, Soloist>, cfg: State<'_, Config>) -> Result<bool, String> {
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    match soloist::newest_archive(&dir) {
+        Some(file) => use_player(&p, &cfg, &file).await,
+        None => Ok(false),
+    }
+}
+
+async fn use_player(p: &Soloist, cfg: &Config, file: &Path) -> Result<bool, String> {
+    let exe = if soloist::is_archive(file) { p.install(file).await? } else { file.to_path_buf() };
+    let s = Settings { soloist: Some(exe), ..cfg.get() };
+    cfg.set(s.clone())?;
+    p.start(&s).await?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -227,7 +243,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_pick, player_options, set_tray, set_eq, open_spotify, mini, update_check, update_install
+            status, login, logout, api, player_start, player_send, player_key, player_pick, player_find, player_options, set_tray, set_eq, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")

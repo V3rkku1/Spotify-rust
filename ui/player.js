@@ -28,7 +28,7 @@ listen('player', ({ payload: e }) => {
       engine.state = e.state
       engine.message = e.message ?? ''
       if (e.state !== 'running') { engine.paired = false; if (S.local) { S.local = false; S.playing = false; S.speed = 0 } }
-      if (e.message) toast(e.message)
+      if (e.message && !$('#dlg').open) toast(e.message)
       break
     case 'auth_state':
       engine.paired = e.logged_in
@@ -100,7 +100,7 @@ async function target(sep = '?') {
   const d = all.find(d => d.is_active) ?? all.find(d => d.name === engine.name) ?? (engine.paired ? null : all.find(d => !d.is_restricted))
   // Soloist can drop off the Web API's list while idle; activating brings it back.
   if (!d && engine.paired) { await send({ command: 'activate' }); return '' }
-  if (!d) throw new Error(engine.state === 'running' && !engine.paired ? 'Finish player setup in Settings first.' : 'No playback device. Set one up in Settings, or open Spotify on another device.')
+  if (!d) throw new Error(engine.state === 'running' && !engine.paired ? 'Finish setup first: Settings, Sound on this computer.' : 'No playback device. Set one up in Settings, or open Spotify on another device.')
   return `${sep}device_id=${d.id}`
 }
 const soon = () => { if (!S.local) setTimeout(poll, 600) }
@@ -168,7 +168,7 @@ async function pickDevice(e) {
       changed(); soon()
     }]),
     all.length && '-',
-    ['Set up this computer…', () => dispatchEvent(new Event('settings'))],
+    ['Set up this computer…', () => dispatchEvent(new Event('setup'))],
   ])
 }
 function sleep(e) {

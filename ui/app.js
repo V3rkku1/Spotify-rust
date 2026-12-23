@@ -369,49 +369,125 @@ function editPlaylist(p, then) {
     h('.bar', null, h('button.solid', null, p?.id ? 'Save' : 'Create'), h('button.quiet', { type: 'button', onclick: () => $('#dlg').close() }, 'Cancel'), remove)))
 }
 
-// ---- sign-in and settings
-const ext = (url, text) => h('a', { onclick: act(() => invoke('open_spotify', { url })) }, text)
-function signIn(clientId = '') {
-  const id = h('input', { value: clientId, placeholder: 'Client ID', ariaLabel: 'Client ID', required: true, spellcheck: false }), say = h('p.say', { role: 'status' }), go = h('button.solid', null, 'Sign in with Spotify')
-  const d = dialog('Connect Kaiku to Spotify', h('p.dim', null, 'Spotify requires each person to use their own free app ID. This takes about two minutes, once.'), h('ol', null,
-    h('li', null, 'Open the ', ext('https://developer.spotify.com/dashboard', 'Spotify developer dashboard'), ' and choose Create app. Any name works.'),
-    h('li', null, 'Set the redirect URI to ', h('code', null, 'http://127.0.0.1:8000/callback'), ' and tick Web API.'),
-    h('li', null, 'Copy the Client ID here.')),
-  h('form', { onsubmit: async e => {
-    e.preventDefault(); go.disabled = true; say.textContent = 'Finish signing in in your browser…'
-    try { await invoke('login', { clientId: id.value }); d.oncancel = null; d.close(); await begin() } catch (x) { say.textContent = x.message ?? String(x) }
-    go.disabled = false
-  } }, h('label', null, id), say, go))
-  d.oncancel = e => e.preventDefault()
-}
-addEventListener('signedout', async () => { setSignedIn(false); if (!$('#dlg').open) signIn((await invoke('status')).client_id) })
-
-async function settings() {
+// ---- setup: one step at a time, always starting at the first unfinished one
+const ext = (url, text, tag = 'a') => h(tag, { type: 'button', onclick: act(() => invoke('open_spotify', { url })) }, text)
+const DASHBOARD = 'https://developer.spotify.com/dashboard'
+const FILES = { windows: 'soloist_release_windows_x86_64.zip', macos: 'soloist_release_osx_arm64.tar.gz', linux: 'soloist_release_x86_64.tar.gz' }
+const copyRow = (name, text) => h('.copy', null, h('span', null, name), h('code', null, text), h('button.quiet', { type: 'button', ariaLabel: `Copy ${name}`, onclick: act(async e => { const b = e.currentTarget; await navigator.clipboard.writeText(text); b.textContent = 'Copied' }) }, 'Copy'))
+const expired = () => /expired/.test(engine.message)
+let step = 0
+function setupStep(s) { return !s.logged_in ? 1 : !s.soloist || expired() ? 2 : engine.state !== 'running' ? 3 : !engine.paired ? 4 : 5 }
+async function setup() {
   const s = await invoke('status')
-  const key = h('input', { type: 'password', placeholder: 'API key', ariaLabel: 'Soloist API key', autocomplete: 'off' })
-  const level = h('select', null, Object.entries({ auto: 'Keep current', off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' }).map(([value, t]) => h('option', { value, selected: value === s.normalization }, t)))
-  const only = h('input', { type: 'checkbox', checked: s.exclusive })
-  const options = act(async () => { await invoke('player_options', { normalization: level.value, exclusive: only.checked }) })
-  level.onchange = only.onchange = options
-  const state = () => !s.soloist ? 'Not set up' : engine.state !== 'running' ? engine.message || 'Stopped' : engine.paired ? 'Ready' : 'Waiting to be paired: do step 4'
-  const say = h('p.say', { role: 'status' }, state())
-  const update = () => say.isConnected ? say.textContent = state() : removeEventListener('playing', update)
-  const keep = h('input', { type: 'checkbox', checked: s.tray, onchange: act(() => invoke('set_tray', { on: keep.checked })) })
-  dialog('Settings', h('h3', null, 'Play on this computer'), say,
-    h('details', { open: !engine.paired }, h('summary', null, 'Player setup'), h('p.dim', null, 'Sound comes from Soloist, Spotify’s own background player. Kaiku can’t include it, so you download it once. Each build works for 90 days.'), h('ol', null,
-      h('li', null, 'Download ', ext('https://developer.spotify.com/personal/documentation/soloist/reference/downloads-and-updates', 'Soloist for your system'), ' and extract it.'),
-      h('li', null, h('button.quiet', { onclick: act(async () => { if (await invoke('player_pick')) { await startEngine(); await settings() } }) }, 'Choose the soloist file'), s.soloist && h('p.dim', null, s.soloist)),
-      h('li', null, 'Create a Soloist API key in the ', ext('https://developer.spotify.com/dashboard', 'dashboard'), ' and paste it.', h('form.bar', { onsubmit: act(async e => { e.preventDefault(); await invoke('player_key', { key: key.value }); key.value = ''; toast('Key saved') }) }, key, h('button.quiet', null, 'Save key'))),
-      h('li', null, 'Open Spotify on your phone, on the same Wi-Fi, and pick “Kaiku” in its device list. After that, the phone isn’t needed.'))),
-    s.soloist && h('.bar', null, h('button.quiet', { onclick: act(async () => { await startEngine(); toast('Player restarted') }) }, 'Restart player')),
-    h('label', null, 'Volume levelling', level), h('label.check', null, only, 'Exclusive audio output (other apps go silent)'),
-    s.os !== 'linux' && h('label.check', null, keep, 'Keep playing in the tray when the window closes'),
-    h('h3', null, 'Keyboard'), h('p.dim', null, 'Space play/pause · Ctrl+←/→ skip · Shift+←/→ seek 10 s · Ctrl+↑/↓ volume · M mute · L save · F full screen · Ctrl+B shrink library · Ctrl+K search'),
-    h('h3', null, 'Account'), h('p.dim', null, me.display_name ?? ''), h('p.dim', null, 'Music, artwork and metadata provided by Spotify. Kaiku is not made or endorsed by Spotify.'),
-    h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Done'), h('button.quiet', { onclick: act(() => lookForUpdate(true)) }, 'Check for updates'), h('button.quiet', { onclick: act(async () => { await invoke('logout'); forget(); setSignedIn(false); $('#dlg').close(); signIn(s.client_id) }) }, 'Sign out')))
-  addEventListener('playing', update)
+  step = setupStep(s)
+  const say = h('p.say', { role: 'status' }), later = h('button.quiet', { type: 'button', onclick: () => { localStorage.setup = 'done'; $('#dlg').close() } }, step < 5 && 'Skip, I’ll play on other devices')
+  /** Run a step's work with its button off; stay on the step and show why if it fails. */
+  const work = (text, fn) => async e => {
+    e?.preventDefault?.()
+    const b = $('#dlg .solid')
+    b.disabled = true; say.textContent = text
+    try { say.textContent = await fn() ?? '' } catch (x) { say.textContent = x?.message ?? String(x) }
+    b.disabled = false
+  }
+  const paste = (label, text, busy, fn) => {
+    const input = h('input', { type: step === 3 ? 'password' : 'text', placeholder: label, ariaLabel: label, required: true, spellcheck: false, autocomplete: 'off', value: step === 1 ? s.client_id : '' })
+    const go = work(busy, () => fn(input.value.trim()))
+    // A pasted Client ID is recognizable, so there's nothing left to press.
+    input.onpaste = () => setTimeout(() => { if (step === 1 && /^[0-9a-f]{32}$/i.test(input.value.trim())) go() })
+    return h('form', { onsubmit: go }, input, say, h('.bar', null, h('button.solid', null, text), step > 1 && later))
+  }
+  const body = {
+    1: () => ['Connect to Spotify', h('p', null, 'Spotify wants everyone to have their own free app ID. Create one, then paste it here.'),
+      h('ol', null, h('li', null, ext(DASHBOARD + '/create', 'Open Spotify’s “Create app” page', 'button.quiet')), h('li', null, 'Fill in these, tick ', h('b', null, 'Web API'), ' and save:', copyRow('App name', 'My player'), copyRow('Description', 'Plays my music'), copyRow('Redirect URI', 'http://127.0.0.1:8000/callback')), h('li', null, 'Copy the Client ID from the app’s page and paste it:')),
+      paste('Client ID', 'Sign in', 'Finish signing in in your browser…', async clientId => { await invoke('login', { clientId }); await begin(); await setup() })],
+    2: () => [expired() ? 'Renew the player' : 'Get the player', h('p', null, expired() ? 'Spotify’s player stops working every 90 days. Download the new one and Kaiku swaps it in.' : 'Sound on this computer comes from Soloist, Spotify’s own background player. Spotify doesn’t let Kaiku include it.'),
+      h('ol', null, h('li', null, ext('https://developer.spotify.com/personal/documentation/soloist/reference/downloads-and-updates', 'Open the download page', 'button.quiet')), h('li', null, 'Download this file. No need to open it:', copyRow('File', FILES[s.os]))), say,
+      h('.bar', null, h('button.solid', { onclick: work('Setting it up…', async () => { if (!await invoke('player_find')) return `It’s not in your Downloads folder yet. If you saved it elsewhere, choose the file.`; engine.message = ''; await setup() }) }, 'I’ve downloaded it'),
+        h('button.quiet', { onclick: work('Setting it up…', async () => { if (await invoke('player_pick')) { engine.message = ''; await setup() } }) }, 'Choose the file…'), later)],
+    3: () => ['Add your player key', h('p', null, 'The key lets the player use your account. It stays on this computer.'),
+      h('ol', null, h('li', null, ext(DASHBOARD, 'Open Spotify’s dashboard', 'button.quiet')), h('li', null, 'Choose ', h('b', null, 'Spotify Soloist API Key'), ' and generate one.'), h('li', null, 'Paste it:')),
+      paste('Player key', 'Continue', 'Starting the player…', async key => { await invoke('player_key', { key }) ; return 'Starting the player…' })],
+    4: () => ['Pair with your phone', h('p', null, 'Only needed once. This page moves on by itself.'),
+      h('ol', null, h('li', null, 'Connect your phone to the same Wi-Fi as this computer.'), h('li', null, 'Open Spotify on the phone and play any song.'), h('li', null, 'Tap the devices icon and pick ', h('b', null, 'Kaiku'), '.')), h('p.say.wait', { role: 'status' }, 'Waiting for your phone…'), h('.bar', null, later)],
+    5: () => { localStorage.setup = 'done'; return ['You’re ready', h('p', null, 'Music now plays on this computer. You won’t need the phone again.'), h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Start listening'), h('button.quiet', { onclick: () => { $('#dlg').close(); location.hash = '#/settings/look' } }, 'Choose a look'))] },
+  }[step]()
+  const d = dialog(body[0], h('.steps', { role: 'img', ariaLabel: `Step ${Math.min(step, 4)} of 4` }, [1, 2, 3, 4].map(n => h(n < step ? 'i.done' : n === step ? 'i.now' : 'i')).flat()), ...body.slice(1))
+  d.oncancel = e => { if (step === 1) e.preventDefault() }
+  // Say why the player stopped, unless it's only the key this step asks for.
+  if (step === 3 && !/API key in Settings/.test(engine.message)) say.textContent = engine.message
 }
-addEventListener('settings', act(settings))
+// The player's own events finish steps 3 and 4.
+addEventListener('playing', async () => {
+  if (!$('#dlg').open || !$('#dlg .steps') || step < 3 || step > 4) return
+  const failed = engine.state === 'stopped' && engine.message && step === 3 && !/API key in Settings/.test(engine.message)
+  if (failed && !expired()) { $('#dlg .say').textContent = engine.message; return }
+  if (setupStep({ logged_in: true, soloist: true }) !== step) act(setup)()
+})
+addEventListener('signedout', () => { setSignedIn(false); if (!$('#dlg').open) act(setup)() })
+addEventListener('setup', act(setup))
+
+// ---- settings page
+const pick = (options, value, set, label) => { const s = h('select', { ariaLabel: label, onchange: () => set(s.value) }, Object.entries(options).map(([value_, t]) => h('option', { value: value_, selected: value_ === value }, t))); return s }
+const flip = (on, set) => { const c = h('input.switch', { type: 'checkbox', role: 'switch', checked: on, onchange: () => set(c.checked) }); return c }
+/** One settings row: words on the left, control on the right. */
+const opt = (title, note, control) => h(control.matches('input, select') ? 'label.opt' : '.opt', null, h('span', null, title, note && h('small', null, note)), control)
+const group = (id, title, ...rows) => h('section', { id: 'set-' + id }, h('h2', null, title), ...rows)
+
+function lookGroup() {
+  const redraw = () => $('#set-look').replaceWith(lookGroup())
+  const set = key => value => look({ [key]: value })
+  const color = h('input', { type: 'color', value: prefs.accent, oninput: () => look({ accent: color.value }) })
+  return group('look', 'Look',
+    h('.looks', null, Object.entries(LOOKS).map(([name, l]) => {
+      const p = { ...DEFAULTS, ...l }, b = h('button', { ariaPressed: ['theme', 'accent', 'dark', 'glow'].every(k => prefs[k] === p[k]), onclick: () => { const { size, compact, lite } = prefs; look({ ...p, size, compact, lite }); redraw(); document.querySelector(`.looks [data-look="${name}"]`).focus() } }, h('i'), name)
+      b.dataset.look = name
+      b.firstChild.style.background = `radial-gradient(circle at 28% 30%,${p.accent} 0 16%,transparent 17%),${p.theme === 'light' ? '#ece8e4' : `color-mix(in srgb,#2b3047,#000 ${p.dark}%)`}`
+      return b
+    })),
+    opt('Theme', null, pick({ dark: 'Dark', light: 'Light', auto: 'Match system' }, prefs.theme, set('theme'))),
+    opt('Accent color', 'Buttons, sliders and the playing track', color),
+    slide('Darkness', prefs.dark, 0, 100, '%', set('dark')), slide('Cover glow', prefs.glow, 0, 80, '%', set('glow')),
+    slide('Glass blur', prefs.blur, 0, 40, ' px', set('blur')), slide('Text size', prefs.size, 85, 130, '%', set('size')),
+    opt('Compact lists', 'Fits more tracks on screen', flip(prefs.compact, set('compact'))),
+    opt('Simple effects', 'No blur or animation, for slow computers', flip(prefs.lite, set('lite'))))
+}
+PAGES.settings = async () => {
+  const s = await invoke('status')
+  let { normalization, exclusive } = s
+  const options = act(() => invoke('player_options', { normalization, exclusive }))
+  const state = h('small'), fix = h('button.quiet', { onclick: act(setup) })
+  const update = () => {
+    if (state.dataset.shown && !state.isConnected) return removeEventListener('playing', update)
+    const ready = engine.paired
+    state.textContent = ready ? `Ready as “${engine.name}”` : engine.message || (s.soloist ? 'Setup isn’t finished' : 'Not set up. Music plays on your other devices.')
+    fix.textContent = expired() ? 'Renew' : 'Set up'
+    fix.hidden = ready
+  }
+  update()
+  addEventListener('playing', update)
+  queueMicrotask(() => { state.dataset.shown = 1 })
+  const find = h('input', { type: 'search', placeholder: 'Search settings', ariaLabel: 'Search settings', oninput: () => {
+    const q = find.value.toLowerCase()
+    page.querySelectorAll('.opt').forEach(o => { o.hidden = !(o.textContent + o.closest('section').firstChild.textContent).toLowerCase().includes(q) })
+    page.querySelectorAll('.looks').forEach(l => { l.hidden = !!q })
+  } })
+  const button = (text, fn) => h('button.quiet', { onclick: act(fn) }, text)
+  const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the track': 'L', 'Full-screen player': 'F', 'Shrink the library': 'Ctrl + B', Search: 'Ctrl + K' }
+  return [h('.settings', null, h('.bar', null, h('h1', null, 'Settings'), find),
+    group('account', 'Account', opt(me.display_name ?? 'Signed in', 'Spotify Premium account', button('Sign out', async () => { await invoke('logout'); forget(); setSignedIn(false); await setup() }))),
+    lookGroup(),
+    group('layout', 'Layout', opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)), opt('Show the now playing panel', null, flip(!document.body.classList.contains('solo'), on => panel(!on)))),
+    group('sound', 'Sound',
+      h('.opt', null, h('span', null, 'Sound on this computer', state), h('span.bar', null, s.soloist && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),
+      opt('Volume levelling', 'Plays every track at a similar loudness', pick({ auto: 'Keep current', off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' }, normalization, v => { normalization = v; options() })),
+      opt('Equalizer', '10 bands and presets', button('Open', equalizer)),
+      opt('Exclusive audio output', 'Other apps go silent while music plays', flip(exclusive, v => { exclusive = v; options() }))),
+    group('app', 'App',
+      s.os !== 'linux' && opt('Keep playing when the window closes', 'Kaiku stays in the tray', flip(s.tray, act(on => invoke('set_tray', { on })))),
+      opt('Updates', 'Checked at start and every 6 hours', button('Check now', () => lookForUpdate(true)))),
+    group('keys', 'Keyboard shortcuts', ...Object.entries(keys).map(([what, key]) => opt(what, null, h('kbd', null, key)))),
+    h('p.dim', null, 'Music, artwork and metadata provided by Spotify. Kaiku is not made or endorsed by Spotify.'))]
+}
 
 // ---- customize
 const DEFAULTS = { theme: 'dark', accent: '#ff7a59', dark: 65, glow: 35, blur: 18, size: 100, compact: false, lite: false }
@@ -435,18 +511,7 @@ function slide(label, value, min, max, unit, set) {
   const r = h('input', { type: 'range', min, max, value, oninput: () => { out.textContent = r.value + unit; paint(); set(+r.value) } })
   const paint = () => r.style.setProperty('--fill', (r.value - min) / (max - min) * 100 + '%')
   paint()
-  return h('label.slide', null, label, r, out)
-}
-function customize() {
-  const theme = h('select', { onchange: () => look({ theme: theme.value }) }, Object.entries({ dark: 'Dark', light: 'Light', auto: 'Match system' }).map(([value, t]) => h('option', { value, selected: value === prefs.theme }, t)))
-  const color = h('input', { type: 'color', value: prefs.accent, oninput: () => look({ accent: color.value }) })
-  const check = (key, text) => { const c = h('input', { type: 'checkbox', checked: prefs[key], onchange: () => look({ [key]: c.checked }) }); return h('label.check', null, c, text) }
-  dialog('Customize', h('.bar', null, Object.entries(LOOKS).map(([name, l]) => h('button.chip', { onclick: () => { const { size, compact, lite } = prefs; look({ ...DEFAULTS, size, compact, lite, ...l }); customize() } }, name))),
-    h('label', null, 'Theme', theme), h('label.check', null, color, 'Accent color'),
-    slide('Darkness', prefs.dark, 0, 100, '%', dark => look({ dark })), slide('Cover glow', prefs.glow, 0, 80, '%', glow => look({ glow })),
-    slide('Glass blur', prefs.blur, 0, 40, ' px', blur => look({ blur })), slide('Text size', prefs.size, 85, 130, '%', size => look({ size })),
-    check('compact', 'Compact lists'), check('lite', 'Simple effects: no blur or animation, for slow computers'),
-    h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Done')))
+  return h('label.opt.slide', null, h('span', null, label), r, out)
 }
 
 // ---- equalizer
@@ -521,6 +586,7 @@ async function route() {
   if (mine !== visit) return
   page.replaceChildren(...kids.flat().filter(Boolean))
   page.scrollTop = 0
+  if (name === 'settings' && args[0]) document.getElementById('set-' + args[0])?.scrollIntoView()
 }
 addEventListener('hashchange', route)
 
@@ -537,7 +603,7 @@ $('#q').oninput = () => {
     now[1] === 'search' ? (history.replaceState(null, '', to), route()) : location.hash = to
   }, 450)
 }
-for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', act(settings)], ['#equalizer', 'eq', act(equalizer)], ['#customize', 'brush', customize], ['#fold', 'rail', () => fold(!document.body.classList.contains('rail'))], ['#hide', 'close', () => panel(true)], ['#zen', 'full', act(() => zen())], ['#add', 'add', () => editPlaylist()], ['#min', 'min', () => win.minimize()], ['#max', 'max', () => win.toggleMaximize()], ['#close', 'close', () => win.close()]]) { $(id).append(icon(name)); $(id).onclick = fn }
+for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', () => { location.hash = '#/settings' }], ['#equalizer', 'eq', act(equalizer)], ['#customize', 'brush', () => { location.hash = '#/settings/look' }], ['#fold', 'rail', () => fold(!document.body.classList.contains('rail'))], ['#hide', 'close', () => panel(true)], ['#zen', 'full', act(() => zen())], ['#add', 'add', () => editPlaylist()], ['#min', 'min', () => win.minimize()], ['#max', 'max', () => win.toggleMaximize()], ['#close', 'close', () => win.close()]]) { $(id).append(icon(name)); $(id).onclick = fn }
 
 addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey
@@ -591,4 +657,4 @@ look({})
 const st = await invoke('status')
 if (st.soloist) act(startEngine)()
 if (st.logged_in) try { await begin() } catch (e) { if (e.status !== 401) page.replaceChildren(empty(e.message ?? String(e), h('button.quiet', { onclick: act(begin) }, 'Try again'))) }
-else signIn(st.client_id)
+if (!st.logged_in || localStorage.setup !== 'done') act(setup)()

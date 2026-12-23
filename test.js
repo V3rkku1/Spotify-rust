@@ -39,12 +39,14 @@ function fake() {
   window.fire = (name, payload) => on[name]?.forEach(f => f({ payload }))
   window.entity = i => { const t = track(i); return { uri: t.uri, entity_type: 'track', decorations: { identity: { name: t.name }, playback: { duration_ms: t.duration_ms, content_ratings: [] }, visual_identity: { cover: [{ url: t.album.images[0].url, size: 'large' }] }, parent: { entity: { uri: t.album.uri, decorations: { identity: { name: t.album.name } } } }, creators: [{ entity: { uri: t.artists[0].uri, decorations: { identity: { name: t.artists[0].name } } } }] } } }
   let logged = !location.search.includes('out')
+  if (logged) localStorage.setup = 'done'
   window.__TAURI__ = {
     window: { getCurrentWindow: () => ({ minimize: () => calls.push(['minimize']), toggleMaximize() {}, setFullscreen: async on => { calls.push(['fullscreen', on]) }, close() {} }) },
     event: { listen: async (n, f) => { (on[n] ??= []).push(f) } },
     core: { invoke: async (cmd, a) => {
       calls.push([cmd, structuredClone(a)])
-      if (cmd == 'status') return { client_id: '', logged_in: logged, soloist: '/opt/soloist', normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: !location.search.includes('out'), os: 'windows' }
+      if (cmd == 'status') return { client_id: '', logged_in: logged, soloist: window.downloaded || !location.search.includes('out') ? '/opt/soloist' : null, normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: !location.search.includes('out'), os: 'windows' }
+      if (cmd == 'player_find') return !!window.downloaded
       if (cmd == 'update_check') return '9.9.9'
       if (cmd == 'login') { if (a.clientId.length != 32) throw { status: 400, message: 'A Client ID is 32 letters and digits.' }; logged = true }
       if (cmd == 'api') return structuredClone(answer(a.method, a.path))
@@ -156,8 +158,10 @@ function fake() {
     assert.deepEqual((await last(p, 'Lake road'))[1].body, { name: 'Lake road', public: false })
   })
   await test('settings, light theme, mini size', async () => {
-    await p.click('#settings'); await p.waitForSelector('#dlg >> text=Volume levelling'); await shot(p, 'settings')
-    await p.click('#dlg >> text=Done'); await p.click('#customize'); await p.selectOption('#dlg select', 'light'); await p.click('#dlg >> text=Done')
+    await p.click('#settings'); await p.waitForSelector('text=Volume levelling'); await shot(p, 'settings')
+    await p.fill('.settings input[type=search]', 'exclusive'); assert.equal(await p.locator('.opt:visible').count(), 1)
+    await p.check('.opt:has-text("Exclusive") input'); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'auto', exclusive: true })
+    await p.fill('.settings input[type=search]', ''); await p.selectOption('.opt:has-text("Theme") select', 'light')
     await go(p, '#/home', '.card'); await shot(p, 'light')
     await p.setViewportSize({ width: 340, height: 600 }); assert(await p.isHidden('main')); assert(await p.isVisible('#play') && await p.isVisible('#mini') && await p.isVisible('#close')); await shot(p, 'mini')
     const r = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])
@@ -175,11 +179,11 @@ function fake() {
     await p.click('text=Update to 9.9.9'); assert(await last(p, 'update_install'))
   })
   await test('customize: looks, darkness, sizes, saved for next time', async () => {
-    await p.click('#customize'); await p.click('#dlg >> text=Black')
+    await p.click('#customize'); await p.click('.looks >> text=Black')
     assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'color(srgb 0 0 0)')
-    await p.fill('#dlg input[type=range] >> nth=0', '80'); await p.check('text=Compact lists'); await shot(p, 'customize')
+    await p.fill('.slide:has-text("Darkness") input', '80'); await p.check('.opt:has-text("Compact lists") input'); await shot(p, 'customize')
     assert.deepEqual(await p.evaluate(() => { const { dark, glow, compact } = JSON.parse(localStorage.prefs); return [dark, glow, compact] }), [80, 0, true])
-    await p.click('#dlg >> text=Standard'); await p.click('#dlg >> text=Done'); await shot(p, 'compact')
+    await p.click('.looks >> text=Standard'); await go(p, '#/album/al1', '#page .track'); await shot(p, 'compact')
   })
   await test('equalizer: preset and band', async () => {
     await p.click('#equalizer'); await p.click('#dlg >> text=More bass'); await p.fill('#bands input >> nth=9', '3'); await p.waitForTimeout(250); await shot(p, 'eq')
@@ -193,9 +197,22 @@ function fake() {
     await p.keyboard.press('Escape'); assert.deepEqual((await last(p, 'fullscreen'))[1], false); assert(await p.isVisible('#page'))
   })
   const q = await open('?out')
-  await test('sign-in shows errors, then loads', async () => {
-    await q.fill('#dlg input', 'nope'); await q.click('text=Sign in with Spotify'); await q.waitForSelector('text=32 letters'); await shot(q, 'signin')
-    await q.fill('#dlg input', 'a'.repeat(32)); await q.click('text=Sign in with Spotify'); await q.waitForSelector('.card')
+  await test('setup: every step, errors, pairing', async () => {
+    const player = e => q.evaluate(e => fire('player', e), e)
+    await q.fill('#dlg input', 'nope'); await q.click('#dlg .solid'); await q.waitForSelector('text=32 letters'); await shot(q, 'setup1')
+    await q.fill('#dlg input', 'a'.repeat(32)); await q.click('#dlg .solid')
+    await q.waitForSelector('text=Get the player'); await shot(q, 'setup2')
+    await q.click('text=I’ve downloaded it'); await q.waitForSelector('text=not in your Downloads')
+    await q.evaluate(() => { window.downloaded = true }); await q.click('text=I’ve downloaded it')
+    await q.waitForSelector('text=Add your player key'); await shot(q, 'setup3')
+    await player({ type: 'engine', state: 'stopped', message: 'Soloist quit (code 3). Bad key' }); await q.waitForSelector('#dlg >> text=Bad key')
+    await q.fill('#dlg input', 'k1'); await q.click('#dlg .solid'); assert.equal((await last(q, 'player_key'))[1].key, 'k1')
+    await player({ type: 'engine', state: 'starting' }); await player({ type: 'engine', state: 'running' })
+    await q.waitForSelector('text=Pair with your phone'); await shot(q, 'setup4')
+    await player({ type: 'auth_state', logged_in: true, is_active: false, device_name: 'Kaiku' })
+    await q.click('text=Start listening'); await q.waitForSelector('.card'); assert.equal(await q.evaluate(() => localStorage.setup), 'done')
+    await player({ type: 'engine', state: 'stopped', message: 'This Soloist build has expired (they last 90 days).' })
+    await q.click('#settings'); await q.click('text=Renew'); await q.waitForSelector('text=Renew the player'); await q.keyboard.press('Escape')
     await q.click('#equalizer'); await q.waitForSelector('text=Get Equalizer APO')
   })
   await browser.close(); server.close()
