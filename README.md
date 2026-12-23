@@ -37,13 +37,13 @@ cd src-tauri && cargo test    # login, limits, Soloist bridge
 node test.js                  # interface, needs Playwright
 ```
 
-Every push builds installers (Actions, Artifacts); the Windows setup file ends in `-setup.exe`.
+Every push tests the app and puts installers in a draft release named after the version. The Windows setup file ends in `-setup.exe`.
 
 ## Release and updates
 
 1. Once: add the update signing key as the Actions secret `TAURI_SIGNING_PRIVATE_KEY`, and keep a backup. Installed apps only accept updates signed with this key. Without the secret, installers build but can't be offered as updates.
-2. Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`.
-3. Push a matching tag, such as `v0.2.0`.
+2. For each new version, raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push.
+3. When the build finishes, open Releases and publish the draft. Installed apps offer it within 6 hours, or at next start.
 
 Installed apps read `latest.json` from the latest release without signing in, so updates only work while this repository is public. On Linux, only the AppImage updates itself.
 

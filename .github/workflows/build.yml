@@ -1,12 +1,41 @@
 name: build
-on: push
+on:
+  push:
+    branches: ["**"]
 permissions:
   contents: write
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 defaults:
   run:
     shell: bash
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
 jobs:
+  # Installers go into a draft release, not Actions artifacts, whose storage quota is small.
+  draft:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      open: ${{ steps.tag.outputs.open }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: tag
+        run: |
+          tag=v$(jq -r .version src-tauri/tauri.conf.json)
+          state=$(gh release view "$tag" --json isDraft -q .isDraft || echo none)
+          if [ "$state" = none ]; then
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Kaiku $tag" --notes "Not code-signed by Apple or Microsoft, so both warn on first launch."
+          elif [ "$state" = true ]; then
+            gh release edit "$tag" --draft --target "$GITHUB_SHA"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # A published version is never overwritten: raise the version to release again.
+          [ "$state" = false ] && echo open=false >> "$GITHUB_OUTPUT" || echo open=true >> "$GITHUB_OUTPUT"
   app:
+    needs: draft
     strategy:
       fail-fast: false
       matrix:
@@ -16,7 +45,7 @@ jobs:
           - { os: ubuntu-24.04, bundles: "deb,appimage" }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: src-tauri }
       - if: runner.os == 'Linux'
@@ -30,28 +59,18 @@ jobs:
           signed=$([ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && echo true || echo false)
           echo "{\"bundle\":{\"createUpdaterArtifacts\":$signed}}" > updater.json
           npx -y @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }} --config updater.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kaiku-${{ runner.os }}
-          path: |
-            src-tauri/target/release/bundle/**/*.dmg
-            src-tauri/target/release/bundle/**/*-setup.exe
-            src-tauri/target/release/bundle/**/*.deb
-            src-tauri/target/release/bundle/**/*.AppImage
-            src-tauri/target/release/bundle/**/*.app.tar.gz
-            src-tauri/target/release/bundle/**/*.sig
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: app
+      - if: needs.draft.outputs.open == 'true'
+        run: |
+          find src-tauri/target/release/bundle -type f \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.app.tar.gz' -o -name '*.sig' \) -print0 |
+            xargs -0 gh release upload "${{ needs.draft.outputs.tag }}" --clobber
+  updates:
+    needs: [draft, app]
+    if: needs.draft.outputs.open == 'true'
     runs-on: ubuntu-24.04
-    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", TAG: "${{ github.ref_name }}" }
+    env: { TAG: "${{ needs.draft.outputs.tag }}" }
     steps:
-      - uses: actions/checkout@v4
-      - name: Tag must match the app version, or updates would loop
-        run: test "$TAG" = "v$(jq -r .version src-tauri/tauri.conf.json)"
-      - uses: actions/download-artifact@v4
-        with: { path: out }
+      - uses: actions/checkout@v5
       - run: |
-          mkdir files && find out -type f -exec mv {} files/ \;
-          if ls files/*.sig >/dev/null 2>&1; then node .github/latest.js "$TAG" files > latest.json && mv latest.json files/; fi
-          gh release create "$TAG" files/* --title "Kaiku $TAG" --notes "Not code-signed by Apple or Microsoft, so both warn on first launch."
+          mkdir sig && (gh release download "$TAG" --pattern '*.sig' --dir sig || true)
+          if [ -z "$(ls sig)" ]; then echo "::warning::No signing key, so this version can't be offered as an update."; exit 0; fi
+          node .github/latest.js "$TAG" sig > latest.json && gh release upload "$TAG" latest.json --clobber
