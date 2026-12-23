@@ -115,6 +115,13 @@ function fake() {
     assert.deepEqual(await p.evaluate(() => calls.slice(sent).filter(c => c[1]?.cmd?.command === 'set_volume').map(c => c[1].cmd.volume)), [60, 30])
     await p.evaluate(() => fire('player', { type: 'volume_changed', volume: 60 })); assert.equal(await p.inputValue('#vol'), '30')
   })
+  await test('taskbar preview follows play and pause, and its buttons work', async () => {
+    const shown = () => p.evaluate(() => calls.filter(c => c[0] === 'taskbar_playing').map(c => c[1].on))
+    await p.evaluate(() => fire('player', { type: 'playback_changed', status: 'playing' })); await p.waitForFunction(() => calls.findLast(c => c[0] === 'taskbar_playing')[1].on === true); assert.equal(await p.getAttribute('#play', 'aria-label'), 'Pause')
+    await p.evaluate(() => fire('media', 'MediaPlayPause')); await p.waitForFunction(() => calls.findLast(c => c[0] === 'taskbar_playing')[1].on === false)
+    await p.evaluate(() => fire('media', 'MediaPlayPause')); await p.waitForFunction(() => calls.findLast(c => c[0] === 'taskbar_playing')[1].on === true); const n = (await shown()).length
+    await p.evaluate(() => { for (let i = 0; i < 5; i++) fire('player', { type: 'playback_changed', status: 'playing' }) }); assert.equal((await shown()).length, n)
+  })
   await test('events do not rebuild covers', async () => {
     await p.evaluate(() => { window.kept = [...document.querySelectorAll('#art img, #thumb img, #upnext img')]; for (let i = 0; i < 5; i++) fire('player', { type: 'playback_changed', status: 'playing' }) })
     assert(await p.evaluate(() => kept.length === 6 && kept.every(i => i.isConnected)))

@@ -3,6 +3,7 @@ mod eq;
 mod lyrics;
 mod soloist;
 mod spotify;
+mod taskbar;
 
 use serde_json::{Value, json};
 use soloist::{Settings, Soloist};
@@ -173,6 +174,17 @@ fn copied_id() -> Option<String> {
     client_id("")
 }
 
+/// Play or pause on the taskbar preview.
+#[tauri::command]
+fn taskbar_playing(win: WebviewWindow, on: bool) {
+    #[cfg(windows)]
+    if let Ok(h) = win.hwnd() {
+        taskbar::set_playing(h.0 as isize, on);
+    }
+    #[cfg(not(windows))]
+    let _ = (win, on);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,6 +320,11 @@ fn main() {
             let player = Soloist::new(dir.join("soloist"), Arc::new(move |v| drop(h.emit("player", v))));
             player.eq.set(eq);
             app.manage(player);
+            #[cfg(windows)]
+            if let Some(w) = app.get_webview_window("main") {
+                let h = app.handle().clone();
+                taskbar::attach(w.hwnd()?.0 as isize, move |key| drop(h.emit("media", key)));
+            }
             // Should the page fail to load, an odd window beats none.
             let h = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -334,7 +351,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_eq, ready_to_show, save_theme, copied_id, lyrics::lyrics, open_spotify, mini, update_check, update_install
+            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_eq, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")
