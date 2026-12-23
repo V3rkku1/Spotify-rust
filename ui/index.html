@@ -6,6 +6,8 @@
 <link rel="stylesheet" href="style.css">
 <body>
 <div id="glow" aria-hidden="true"></div>
+<div id="cover" aria-hidden="true"></div>
+<canvas id="fx" aria-hidden="true" hidden></canvas>
 <nav data-tauri-drag-region>
   <span id="brand" data-tauri-drag-region><img src="icon.svg" alt="" width="26" height="26"><b>Kaiku</b></span>
   <button id="back" aria-label="Back"></button><button id="fwd" aria-label="Forward"></button>
@@ -19,6 +21,7 @@
   <span id="window"><button id="min" aria-label="Minimize"></button><button id="max" aria-label="Maximize"></button><button id="close" aria-label="Close"></button></span>
 </nav>
 <aside id="side" class="glass" aria-label="Library">
+  <div id="places"></div>
   <header><button id="fold" aria-label="Shrink library"></button><a href="#/library/playlists">Your library</a><button id="add" aria-label="New playlist"></button></header>
   <div id="kinds"></div>
   <div id="shelf"></div>
@@ -45,6 +48,7 @@
     <button id="view" aria-label="Now playing panel"></button><button id="mini" aria-label="Mini player"></button>
   </div>
 </footer>
+<div id="sticker" aria-hidden="true"></div>
 <div id="menu" class="glass" popover role="menu"></div>
 <dialog id="dlg" class="glass"></dialog>
 <div id="toast" role="status"></div>

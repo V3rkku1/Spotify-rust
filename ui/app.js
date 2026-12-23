@@ -1,6 +1,7 @@
 import { $, h, icon, toast, act, api, get, write, forget, invoke, throttle, norm, pic, time, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
 import './glass.js'
 import { lyricsPage } from './lyrics.js'
+import { look, loadTheme, themePage, turnPage, gallery, opt, group, flip, choose } from './theme.js'
 import { djPage, djName } from './dj.js'
 import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, expired, setSignedIn, loadQueue } from './player.js'
 
@@ -375,6 +376,15 @@ function editPlaylist(p, then) {
 const ext = (url, text, tag = 'a') => h(tag, { type: 'button', onclick: act(() => invoke('open_spotify', { url })) }, text)
 const DASHBOARD = 'https://developer.spotify.com/dashboard'
 const copyRow = (name, text) => h('.copy', null, h('span', null, name), h('code', null, text), h('button.quiet', { type: 'button', ariaLabel: `Copy ${name}`, onclick: act(async e => { const b = e.currentTarget; await navigator.clipboard.writeText(text); b.textContent = 'Copied' }) }, 'Copy'))
+const CALLBACK = 'http://127.0.0.1:8000/callback'
+// Coming back from Spotify's page with a copied Client ID is all it takes. Rust only hands over text shaped like one.
+let watching = false, tried = ''
+addEventListener('focus', act(async () => {
+  const input = $('#dlg').open && step === 1 && watching && $('#dlg form input')
+  if (!input || $('#dlg .solid').disabled) return
+  const id = await invoke('copied_id')
+  if (id && id !== tried) { tried = input.value = id; input.form.requestSubmit() }
+}))
 let step = 0, anew = false
 const setupStep = s => !s.logged_in ? 1 : engine.paired ? 4 : engine.state === 'running' ? 3 : 2
 async function setup() {
@@ -392,13 +402,16 @@ async function setup() {
   const paste = (label, text, busy, fn) => {
     const input = h('input', { type: step === 2 ? 'password' : 'text', placeholder: label, ariaLabel: label, required: true, spellcheck: false, autocomplete: 'off', value: step === 1 ? s.client_id : '' })
     const go = work(busy, () => fn(input.value.trim()))
-    // A pasted Client ID is recognizable, so there's nothing left to press.
-    input.onpaste = () => setTimeout(() => { if (step === 1 && /^[0-9a-f]{32}$/i.test(input.value.trim())) go() })
+    // Once it's pasted there's nothing left to press.
+    input.onpaste = () => setTimeout(() => { if (step === 2 ? input.value.trim() : /^[0-9a-f]{32}$/i.test(input.value.trim())) go() })
     return h('form', { onsubmit: go }, input, say, h('.bar', null, h('button.solid', null, text), step > 1 && later))
   }
   const body = {
     1: () => ['Connect to Spotify', h('p', null, 'Spotify wants everyone to have their own free app ID. Create one, then paste it here.'),
-      h('ol', null, h('li', null, ext(DASHBOARD + '/create', 'Open Spotify’s “Create app” page', 'button.quiet')), h('li', null, 'Fill in these, tick ', h('b', null, 'Web API'), ' and save:', copyRow('App name', 'My player'), copyRow('Description', 'Plays my music'), copyRow('Redirect URI', 'http://127.0.0.1:8000/callback')), h('li', null, 'Copy the Client ID from the app’s page and paste it:')),
+      h('ol', null,
+        h('li', null, h('button.quiet', { type: 'button', onclick: act(async () => { await navigator.clipboard.writeText(CALLBACK); await invoke('open_spotify', { url: DASHBOARD + '/create' }); watching = true; say.textContent = 'The Redirect URI is copied. Paste it on Spotify’s page.' }) }, 'Open Spotify’s “Create app” page')),
+        h('li', null, 'Type any name and description. Paste the ', h('b', null, 'Redirect URI'), ', tick ', h('b', null, 'Web API'), ' and save.', copyRow('Redirect URI', CALLBACK)),
+        h('li', null, 'Copy the ', h('b', null, 'Client ID'), s.os === 'windows' ? ' and come back. Kaiku fills it in by itself.' : ' and paste it here.')),
       paste('Client ID', 'Sign in', 'Finish signing in in your browser…', async clientId => { await invoke('login', { clientId }); await begin(); await setup() })],
     2: () => ['Turn on sound', h('p', null, 'Kaiku plays through Soloist, Spotify’s own player. It downloads it from Spotify and keeps it up to date.'),
       ...s.key && !anew ? [say, h('.bar', null, h('button.solid', { onclick: work('Starting the player…', async () => { await startEngine(expired()); return 'Starting the player…' }) }, 'Start the player'), h('button.quiet', { onclick: () => { anew = true; act(setup)() } }, 'Use a new key'), later)]
@@ -411,7 +424,7 @@ async function setup() {
         h('ol', null, h('li', null, 'Open the Spotify app on this computer, or on a phone on the same Wi-Fi.'), h('li', null, 'Play any song.'), h('li', null, 'Click the devices icon and pick ', h('b', null, 'Kaiku'), '.')),
         h('p.say.wait', { role: 'status' }, 'Waiting for Spotify…'), help, h('.bar', null, later)]
     },
-    4: () => { localStorage.setup = 'done'; return ['You’re ready', h('p', null, 'Music now plays on this computer.'), h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Start listening'), h('button.quiet', { onclick: () => { $('#dlg').close(); location.hash = '#/settings/look' } }, 'Choose a look'))] },
+    4: () => { localStorage.setup = 'done'; return ['You’re ready', h('p', null, 'Music now plays on this computer. Pick a look; you can change everything later.'), gallery(), h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Start listening'),)] },
   }[step]()
   const d = dialog(body[0], h('.steps', { role: 'img', ariaLabel: `Step ${Math.min(step, 3)} of 3` }, [1, 2, 3].map(n => h(n < step ? 'i.done' : n === step ? 'i.now' : 'i')).flat()), ...body.slice(1))
   d.oncancel = e => { if (step === 1) e.preventDefault() }
@@ -428,31 +441,8 @@ addEventListener('signedout', () => { setSignedIn(false); if (!$('#dlg').open) a
 addEventListener('setup', act(setup))
 
 // ---- settings page
-const pick = (options, value, set, label) => { const s = h('select', { ariaLabel: label, onchange: () => set(s.value) }, Object.entries(options).map(([value_, t]) => h('option', { value: value_, selected: value_ === value }, t))); return s }
-const flip = (on, set) => { const c = h('input.switch', { type: 'checkbox', role: 'switch', checked: on, onchange: () => set(c.checked) }); return c }
-/** One settings row: words on the left, control on the right. */
-const opt = (title, note, control) => h(control.matches('input, select') ? 'label.opt' : '.opt', null, h('span', null, title, note && h('small', null, note)), control)
-const group = (id, title, ...rows) => h('section', { id: 'set-' + id }, h('h2', null, title), ...rows)
-
-function lookGroup() {
-  const redraw = () => $('#set-look').replaceWith(lookGroup())
-  const set = key => value => look({ [key]: value })
-  const color = h('input', { type: 'color', value: prefs.accent, oninput: () => look({ accent: color.value }) })
-  return group('look', 'Look',
-    h('.looks', null, Object.entries(LOOKS).map(([name, l]) => {
-      const p = { ...DEFAULTS, ...l }, b = h('button', { ariaPressed: ['theme', 'accent', 'dark', 'glow'].every(k => prefs[k] === p[k]), onclick: () => { const { size, compact, lite } = prefs; look({ ...p, size, compact, lite }); redraw(); document.querySelector(`.looks [data-look="${name}"]`).focus() } }, h('i'), name)
-      b.dataset.look = name
-      b.firstChild.style.background = `radial-gradient(circle at 28% 30%,${p.accent} 0 16%,transparent 17%),${p.theme === 'light' ? '#ece8e4' : `color-mix(in srgb,#2b3047,#000 ${p.dark}%)`}`
-      return b
-    })),
-    opt('Theme', null, pick({ dark: 'Dark', light: 'Light', auto: 'Match system' }, prefs.theme, set('theme'))),
-    opt('Accent color', 'Buttons, sliders and the playing track', color),
-    slide('Darkness', prefs.dark, 0, 100, '%', set('dark')), slide('Cover glow', prefs.glow, 0, 80, '%', set('glow')),
-    slide('Glass blur', prefs.blur, 0, 40, ' px', set('blur')), slide('Text size', prefs.size, 85, 130, '%', set('size')),
-    opt('Compact lists', 'Fits more tracks on screen', flip(prefs.compact, set('compact'))),
-    opt('Simple effects', 'No blur or animation, for slow computers', flip(prefs.lite, set('lite'))))
-}
 PAGES.lyrics = async () => lyricsPage()
+PAGES.theme = themePage
 PAGES.dj = async () => djPage()
 PAGES.settings = async () => {
   const s = await invoke('status')
@@ -472,17 +462,16 @@ PAGES.settings = async () => {
   const find = h('input', { type: 'search', placeholder: 'Search settings', ariaLabel: 'Search settings', oninput: () => {
     const q = find.value.toLowerCase()
     page.querySelectorAll('.opt').forEach(o => { o.hidden = !(o.textContent + o.closest('section').firstChild.textContent).toLowerCase().includes(q) })
-    page.querySelectorAll('.looks').forEach(l => { l.hidden = !!q })
   } })
   const button = (text, fn) => h('button.quiet', { onclick: act(fn) }, text)
-  const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the track': 'L', 'Full-screen player': 'F', Lyrics: 'Y', 'Shrink the library': 'Ctrl + B', Search: 'Ctrl + K' }
+  const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the track': 'L', 'Full-screen player': 'F', Lyrics: 'Y', 'Shrink the library': 'Ctrl + B', 'Standard look': 'Ctrl + Shift + R', Search: 'Ctrl + K' }
   return [h('.settings', null, h('.bar', null, h('h1', null, 'Settings'), find),
     group('account', 'Account', opt(me.display_name ?? 'Signed in', 'Spotify Premium account', button('Sign out', async () => { await invoke('logout'); forget(); setSignedIn(false); await setup() }))),
-    lookGroup(),
+    group('look', 'Look', opt('Theme maker', 'Themes, colors, backgrounds, fonts, motion and sounds', button('Open', () => { location.hash = '#/theme' }))),
     group('layout', 'Layout', opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)), opt('Show the now playing panel', null, flip(!document.body.classList.contains('solo'), on => panel(!on)))),
     group('sound', 'Sound',
       h('.opt', null, h('span', null, 'Sound on this computer', state), h('span.bar', null, s.key && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),
-      opt('Volume levelling', 'Plays every track at a similar loudness', pick({ auto: 'Keep current', off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' }, normalization, v => { normalization = v; options() })),
+      opt('Volume levelling', 'Plays every track at a similar loudness', choose({ auto: 'Keep current', off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' }, normalization, v => { normalization = v; options() })),
       opt('Equalizer', '10 bands and presets', button('Open', equalizer)),
       opt('Exclusive audio output', 'Other apps go silent while music plays', flip(exclusive, v => { exclusive = v; options() }))),
     group('app', 'App',
@@ -490,31 +479,6 @@ PAGES.settings = async () => {
       opt('Updates', 'Checked at start and every 6 hours', button('Check now', () => lookForUpdate(true)))),
     group('keys', 'Keyboard shortcuts', ...Object.entries(keys).map(([what, key]) => opt(what, null, h('kbd', null, key)))),
     h('p.dim', null, 'Music, artwork and metadata provided by Spotify. Kaiku is not made or endorsed by Spotify.'))]
-}
-
-// ---- customize
-const DEFAULTS = { theme: 'dark', accent: '#ff7a59', dark: 65, glow: 35, blur: 18, size: 100, compact: false, lite: false }
-const LOOKS = {
-  Standard: {}, Black: { dark: 100, glow: 0 }, Midnight: { dark: 82, glow: 22, accent: '#8ea2ff' }, Ember: { dark: 78, glow: 45, accent: '#ff9d4d' },
-  Lagoon: { dark: 72, glow: 45, accent: '#4fd6c8' }, Orchid: { dark: 75, glow: 50, accent: '#e58bff' }, Paper: { theme: 'light', accent: '#d9542f', glow: 25 },
-}
-const prefs = { ...DEFAULTS, ...JSON.parse(localStorage.prefs ?? '{}') }
-function look(change) {
-  Object.assign(prefs, change)
-  localStorage.prefs = JSON.stringify(prefs)
-  const root = document.documentElement
-  root.dataset.theme = prefs.theme
-  root.classList.toggle('compact', prefs.compact)
-  root.classList.toggle('lite', prefs.lite)
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(prefs.accent.slice(i, i + 2), 16))
-  for (const [k, v] of Object.entries({ accent: prefs.accent, dark: prefs.dark + '%', glowing: prefs.glow / 100, blur: prefs.blur + 'px', size: prefs.size / 100, on: r * .3 + g * .59 + b * .11 > 120 ? '#1a0f0b' : '#fff' })) root.style.setProperty('--' + k, v)
-}
-function slide(label, value, min, max, unit, set) {
-  const out = h('output', null, value + unit)
-  const r = h('input', { type: 'range', min, max, value, oninput: () => { out.textContent = r.value + unit; paint(); set(+r.value) } })
-  const paint = () => r.style.setProperty('--fill', (r.value - min) / (max - min) * 100 + '%')
-  paint()
-  return h('label.opt.slide', null, h('span', null, label), r, out)
 }
 
 // ---- equalizer
@@ -580,7 +544,7 @@ let visit = 0
 async function route() {
   const mine = ++visit
   const [name = 'home', ...args] = location.hash.slice(2).split('/').filter(Boolean).map(decodeURIComponent)
-  document.querySelectorAll('nav a').forEach(a => { a.ariaCurrent = a.hash.split('/')[1] === name ? 'page' : null })
+  document.querySelectorAll('nav a, #places a').forEach(a => { const [, to, sub] = a.hash.split('/'); a.ariaCurrent = to === name && (to !== 'library' || sub === args[0]) ? 'page' : null })
   if (name === 'search' && document.activeElement !== $('#q')) $('#q').value = args[1] ?? ''
   mark()
   document.body.classList.toggle('words', name === 'lyrics')
@@ -595,7 +559,7 @@ async function route() {
   page.ariaBusy = null
   page.replaceChildren(...kids.flat().filter(Boolean))
   page.scrollTop = 0
-  if (!prefs.lite && !matchMedia('(prefers-reduced-motion:reduce)').matches) page.animate({ opacity: [.3, 1] }, 140)
+  turnPage(page)
   if (name === 'settings' && args[0]) document.getElementById('set-' + args[0])?.scrollIntoView()
 }
 addEventListener('hashchange', route)
@@ -613,7 +577,7 @@ $('#q').oninput = () => {
     now[1] === 'search' ? (history.replaceState(null, '', to), route()) : location.hash = to
   }, 450)
 }
-for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', () => { location.hash = '#/settings' }], ['#equalizer', 'eq', act(equalizer)], ['#customize', 'brush', () => { location.hash = '#/settings/look' }], ['#fold', 'rail', () => fold(!document.body.classList.contains('rail'))], ['#hide', 'close', () => panel(true)], ['#zen', 'full', act(() => zen())], ['#add', 'add', () => editPlaylist()], ['#min', 'min', () => win.minimize()], ['#max', 'max', () => win.toggleMaximize()], ['#close', 'close', () => win.close()]]) { $(id).append(icon(name)); $(id).onclick = fn }
+for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', () => { location.hash = '#/settings' }], ['#equalizer', 'eq', act(equalizer)], ['#customize', 'brush', () => { location.hash = '#/theme' }], ['#fold', 'rail', () => fold(!document.body.classList.contains('rail'))], ['#hide', 'close', () => panel(true)], ['#zen', 'full', act(() => zen())], ['#add', 'add', () => editPlaylist()], ['#min', 'min', () => win.minimize()], ['#max', 'max', () => win.toggleMaximize()], ['#close', 'close', () => win.close()]]) { $(id).append(icon(name)); $(id).onclick = fn }
 
 addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey
@@ -663,8 +627,10 @@ const quietly = () => lookForUpdate().catch(() => {}) // offline or no release y
 quietly()
 setInterval(quietly, 6 * 3600e3)
 
+$('#places').append(...[['home', '#/home', 'Home'], ['orb', '#/dj', 'DJ'], ['stats', '#/stats/short_term', 'Your stats'], ['heart', '#/library/tracks', 'Liked songs'], ['brush', '#/theme', 'Theme maker']].map(([i, href, t]) => h('a', { href, title: t }, icon(i), h('span', null, t))))
 look({})
 invoke('ready_to_show')
+loadTheme().catch(() => {}) // a theme without its files still works
 const st = await invoke('status')
 if (st.key) act(startEngine)()
 if (st.logged_in) try { await begin() } catch (e) { if (e.status !== 401) page.replaceChildren(empty(e.message ?? String(e), h('button.quiet', { onclick: act(begin) }, 'Try again'))) }

@@ -223,7 +223,7 @@ export function draw() {
     $('#like').hidden = !t
   })
   once('cover', src ?? '', async () => {
-    ambient(small)
+    ambient(small, pick(t?.images, 300))
     $('#thumb').replaceChildren(pic(t?.images, 60))
     if (!src) return $('#art').replaceChildren(icon('note'))
     // The old cover stays until the new one is ready to paint.

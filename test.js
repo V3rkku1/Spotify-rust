@@ -50,6 +50,8 @@ function fake() {
       calls.push([cmd, structuredClone(a)])
       if (cmd == 'status') return { client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows' }
       if (cmd == 'lyrics') return a.title === 'Tin Roof' ? { synced: null, plain: 'Plain words' } : { synced: '[00:01.00]Boats go home\n[00:03.00]under paper light\n[00:06.00]\n[01:30.00]we wait for morning\n[01:40.00]by the water', plain: 'x' }
+      if (cmd == 'copied_id') return window.clip ?? null
+      if (cmd == 'save_theme') return 'C:\\Users\\x\\Downloads\\Kaiku ' + a.name + '.kaikutheme'
       if (cmd == 'update_check') return '9.9.9'
       if (cmd == 'login') { if (a.clientId.length != 32) throw { status: 400, message: 'A Client ID is 32 letters and digits.' }; logged = true }
       if (cmd == 'api') return structuredClone(answer(a.method, a.path))
@@ -160,8 +162,8 @@ function fake() {
   await test('artist, library, stats, queue', async () => {
     await go(p, '#/artist/ar0', 'text=Singles and EPs'); await shot(p, 'artist')
     for (const t of ['tracks', 'albums']) await go(p, '#/library/' + t, t == 'tracks' ? '#page .track' : '.card')
-    await p.click('nav >> text=Your stats'); await p.waitForSelector('text=Top artists')
-    assert.equal(await p.locator('nav a[aria-current]').textContent(), 'Your stats')
+    await p.click('#places >> text=Your stats'); await p.waitForSelector('text=Top artists')
+    assert.equal(await p.locator('#places a[aria-current]').textContent(), 'Your stats')
     await go(p, '#/queue', 'text=Up next'); assert.equal(await p.locator('#page .track').count(), 5)
   })
   await test('create a playlist', async () => {
@@ -174,7 +176,7 @@ function fake() {
     await p.click('#settings'); await p.waitForSelector('text=Volume levelling'); await shot(p, 'settings')
     await p.fill('.settings input[type=search]', 'exclusive'); assert.equal(await p.locator('.opt:visible').count(), 1)
     await p.check('.opt:has-text("Exclusive") input'); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'auto', exclusive: true })
-    await p.fill('.settings input[type=search]', ''); await p.selectOption('.opt:has-text("Theme") select', 'light')
+    await p.fill('.settings input[type=search]', ''); await p.click('.opt:has-text("Theme maker") button'); await p.click('.looks >> text=Paper'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Paper')
     await go(p, '#/home', '.card'); await shot(p, 'light')
     await p.setViewportSize({ width: 340, height: 600 }); assert(await p.isHidden('main')); assert(await p.isVisible('#play') && await p.isVisible('#mini') && await p.isVisible('#close')); await shot(p, 'mini')
     const r = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])
@@ -192,11 +194,36 @@ function fake() {
     await p.click('text=Update to 9.9.9'); assert(await last(p, 'update_install'))
   })
   await test('customize: looks, darkness, sizes, saved for next time', async () => {
-    await p.click('#customize'); await p.click('.looks >> text=Black')
+    await p.click('#customize'); await p.click('.looks >> text=Black'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Black')
     assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'color(srgb 0 0 0)')
-    await p.fill('.slide:has-text("Darkness") input', '80'); await p.check('.opt:has-text("Compact lists") input'); await shot(p, 'customize')
+    await p.click('text=Colors'); await p.fill('.slide:has-text("Darkness") input', '80'); await p.click('text=Shape and text'); await p.check('.opt:has-text("Compact lists") input'); await shot(p, 'customize')
     assert.deepEqual(await p.evaluate(() => { const { dark, glow, compact } = JSON.parse(localStorage.prefs); return [dark, glow, compact] }), [80, 0, true])
-    await p.click('.looks >> text=Standard'); await go(p, '#/album/al1', '#page .track'); await shot(p, 'compact')
+    await p.click('[role=tab] >> text=Themes'); await p.click('.looks >> text=Kaiku'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Kaiku'); await go(p, '#/album/al1', '#page .track'); await shot(p, 'compact')
+  })
+  await test('themes: ready-made, own picture, save, share, add, code, way back', async () => {
+    for (const t of ['Cyberpunk', 'Idol stage', 'Old school', 'Terminal']) {
+      await go(p, '#/theme', '.looks'); await p.click(`.looks >> text=${t}`); await p.waitForSelector(`.looks [aria-pressed=true] >> text=${t}`); await p.waitForTimeout(shots ? 900 : 50)
+      await shot(p, 'theme-' + t.split(' ')[0].toLowerCase()); await go(p, '#/home', '.card'); await p.waitForTimeout(shots ? 900 : 50); await shot(p, 'home-' + t.split(' ')[0].toLowerCase())
+    }
+    await go(p, '#/theme/back', 'text=Behind everything')
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+    await p.setInputFiles('.opt:has-text("Background picture") input', { name: 'a.png', mimeType: 'image/png', buffer: png }); await p.waitForSelector('#cover canvas'); assert.equal(await p.evaluate(() => document.documentElement.dataset.back), 'image')
+    await p.setInputFiles('.opt:has-text("Sticker picture") input', { name: 'a.png', mimeType: 'image/png', buffer: png }); await p.waitForSelector('#sticker img', { state: 'attached' })
+    await p.click('[role=tab] >> text=Sounds'); await p.waitForSelector('text=Your own sounds')
+    await p.click('[role=tab] >> text=Code'); await p.fill('#maker textarea', '.card{rotate:3deg}#nope{'); await p.click('[role=tab] >> text=Themes')
+    await p.fill('#maker form input', 'Mine'); await p.click('text=Save theme'); await p.click('[aria-label="Share Mine"]')
+    await p.waitForFunction(() => calls.some(c => c[0] === 'save_theme')); const data = (await last(p, 'save_theme'))[1].data, t = JSON.parse(data)
+    assert(t.files.image && t.files.sticker && t.look.css.includes('3deg'))
+    await p.keyboard.press('Control+Shift+R'); await p.waitForFunction(() => document.documentElement.dataset.frame === 'glass' && !document.querySelector('#sticker img') && !JSON.parse(localStorage.prefs).css)
+    // Someone else's file: bad values are dropped, code only with consent.
+    Object.assign(t, { name: '<img src=x onerror=window.pwned=1>' }); Object.assign(t.look, { accent: 'red;}', round: 1e9, frame: '__proto__', evil: 1 }); t.files.evil = t.files.image; t.files.sticker = 'data:image/svg+xml;base64,AAAA'
+    await p.setInputFiles('[aria-label="Theme file"]', { name: 'x.kaikutheme', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(t)) }); await p.click('text=Add without code')
+    await p.waitForSelector('.own >> nth=1'); const now = await p.evaluate(() => JSON.parse(localStorage.prefs)); assert.deepEqual([now.accent, now.round, now.frame, now.css, now.evil], ['#ff7a59', 150, 'glass', '', undefined])
+    assert(!await p.evaluate(() => window.pwned || document.querySelector('#sticker img')))
+    await p.reload(); await p.waitForSelector('#cover canvas'); assert.equal(await p.evaluate(() => JSON.parse(localStorage.prefs).back), 'image')
+    await p.setInputFiles('[aria-label="Theme file"]', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('nope') }).catch(async () => { await go(p, '#/theme/themes', '.looks'); await p.setInputFiles('[aria-label="Theme file"]', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('nope') }) }); await p.waitForSelector('#toast >> text=isn’t a Kaiku theme')
+    await p.keyboard.press('Control+Shift+R'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Kaiku')
+    await p.evaluate(() => fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(0), position: { position_ms: 75000, timestamp_ms: Date.now(), speed: 1 }, volume: 62, options: { shuffle: false, repeat: 'off' } })); await go(p, '#/home', '.card'); await p.waitForSelector('#cover canvas'); await p.waitForTimeout(shots ? 900 : 0); await shot(p, 'home-cover')
   })
   await test('equalizer: preset and band', async () => {
     await p.click('#equalizer'); await p.click('#dlg >> text=More bass'); await p.fill('#bands input >> nth=9', '3')
@@ -240,8 +267,9 @@ function fake() {
   const q = await open('?out')
   await test('setup: every step, errors, pairing', async () => {
     const player = e => q.evaluate(e => fire('player', e), e)
+    await q.evaluate(() => { navigator.clipboard.writeText = async t => { window.copied = t } }); await q.click('text=Create app'); await q.waitForSelector('text=is copied'); assert.equal(await q.evaluate(() => copied), 'http://127.0.0.1:8000/callback')
     await q.fill('#dlg input', 'nope'); await q.click('#dlg .solid'); await q.waitForSelector('text=32 letters'); await shot(q, 'setup1')
-    await q.fill('#dlg input', 'a'.repeat(32)); await q.click('#dlg .solid')
+    await q.evaluate(() => { window.clip = 'a'.repeat(32); dispatchEvent(new Event('focus')) })
     await q.waitForSelector('text=Turn on sound'); await shot(q, 'setup2')
     await q.fill('#dlg input', 'k1'); await q.click('#dlg .solid'); assert.equal((await last(q, 'player_key'))[1].key, 'k1')
     await player({ type: 'download', received: 5e6, total: 1e7 }); await q.waitForSelector('#dlg >> text=50%')

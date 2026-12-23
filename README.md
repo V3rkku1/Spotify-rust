@@ -13,7 +13,7 @@ A Windows music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 - **Lyrics** that follow the music and light up word by word, also in full screen. Click a line to jump there
 - **DJ**: sets from your favorites, throwbacks, liked songs and new releases, a voice between them, and requests like "90s rock". It follows simple rules, not an AI model
 - **Stats**: top artists and tracks for 4 weeks, 6 months or a year, saved as a playlist in one click; recent plays
-- **Customize**: ready-made looks down to pure black, darkness, cover glow, glass blur, text size, compact lists, accent color, simple effects for slow computers
+- **Theme maker**: ready-made themes (Cyberpunk, Idol stage, Old school, Terminal and more) and tools to make your own: colors, the song cover or your own picture behind the app, panels, fonts, moving backgrounds, click effects, a sticker, a mouse pointer, interface sounds and CSS. Share a theme as one file. Ctrl + Shift + R brings the standard look back
 - **Equalizer**: built in, 10 bands and presets, only for Kaiku's music
 - Sidebars that shrink or hide, full-screen player, tray icon that keeps music playing
 - Sleep timer, always-on-top mini player, media keys, keyboard shortcuts

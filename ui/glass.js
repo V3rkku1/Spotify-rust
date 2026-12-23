@@ -2,7 +2,8 @@
 import { $ } from './core.js'
 
 /** Tints the background with the cover's strongest colour. Falls back to the accent. */
-export function ambient(src) {
+export function ambient(src, big = src) {
+  cover = big; backdrop({})
   const root = document.documentElement.style
   const reset = () => ['--glow', '--glow2', '--glow3'].forEach(v => root.removeProperty(v))
   if (!src) return reset()
@@ -22,6 +23,33 @@ export function ambient(src) {
     root.setProperty('--glow', color(0, 46)); root.setProperty('--glow2', color(48, 40)); root.setProperty('--glow3', color(-55, 38))
   }
   img.src = src
+}
+
+let cover, wanted = {}, drawn
+/** What's behind the app: the playing cover, the listener's own picture, or nothing. */
+export function backdrop(next) {
+  Object.assign(wanted, next)
+  const { kind, blur, picture } = wanted, src = kind === 'cover' ? cover : kind === 'image' ? picture : null
+  if (drawn === `${src} ${blur}`) return
+  drawn = `${src} ${blur}`
+  const mine = drawn, box = $('#cover')
+  if (!src) return box.replaceChildren()
+  const img = new Image()
+  img.src = src
+  img.decode().then(() => {
+    if (drawn !== mine) return
+    let el = img
+    if (blur) {
+      // Blurred once into a small canvas. A CSS blur this big would be redone while things move over it.
+      el = document.createElement('canvas'); el.width = 320; el.height = 200
+      const g = el.getContext('2d'), k = Math.max(320 / img.naturalWidth || 1, 200 / img.naturalHeight || 1) * 1.15, w = (img.naturalWidth || 320) * k, h = (img.naturalHeight || 320) * k
+      g.filter = `blur(${blur * .28}px) saturate(1.25)`
+      g.drawImage(img, (320 - w) / 2, (200 - h) / 2, w, h)
+    }
+    const old = [...box.children]
+    box.append(el)
+    el.animate([{ opacity: 0 }, {}], old.length ? 700 : 0).onfinish = () => old.forEach(o => o.remove())
+  }, () => drawn === mine && box.replaceChildren())
 }
 
 // Only Chromium (Windows) accepts an SVG filter as a backdrop. Elsewhere the CSS blur stays.

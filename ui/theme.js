@@ -1,0 +1,238 @@
+// Themes: one flat list of values plus the theme's own files. Everything shows at once while you change it.
+import { $, h, act, toast, dialog, invoke, icon } from './core.js'
+import { backdrop } from './glass.js'
+import { setFx, burst } from './fx.js'
+import { EVENTS, setSounds, ownSounds, sound } from './sound.js'
+
+// ---- what a theme can hold. Imported themes are checked against this.
+const FONTS = { system: ['Standard', 'system-ui,sans-serif'], round: ['Rounded', '"Arial Rounded MT Bold","Segoe UI Variable Display",system-ui,sans-serif'], tech: ['Technical', 'Bahnschrift,"DIN Alternate",system-ui,sans-serif'], mono: ['Typewriter', '"Cascadia Mono",Consolas,monospace'], serif: ['Book', 'Georgia,"Times New Roman",serif'], comic: ['Comic', '"Comic Sans MS","Comic Neue",cursive'], old: ['Old computer', '"MS Sans Serif",Tahoma,Verdana,sans-serif'], own: ['My font file', 'KaikuOwn,system-ui,sans-serif'] }
+const names = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v[0]]))
+const SHAPE = {
+  theme: { dark: 'Dark', light: 'Light', auto: 'Match system' }, accent: '#ff7a59', accent2: '#5ac8ff', base: '', panel: '', ink: '', dark: [65, 0, 100],
+  back: { cover: 'Song cover', glow: 'Glow from the cover', image: 'My picture', plain: 'Plain color' }, backblur: [45, 0, 100], shade: [64, 0, 95], glow: [35, 0, 80],
+  layout: { side: 'In the sidebar', top: 'At the top' }, frame: { glass: 'Glass', flat: 'Flat', neon: 'Neon lines', bevel: 'Old windows' }, round: [100, 0, 150], blur: [18, 0, 40], solid: [0, 0, 100],
+  font: names(FONTS), caps: false, size: [100, 85, 130], compact: false,
+  fx: { none: 'None', petals: 'Petals', hearts: 'Hearts', notes: 'Notes', stars: 'Stars', snow: 'Snow', bubbles: 'Bubbles', rain: 'Rain', code: 'Falling code', grid: 'Neon grid' }, fxcount: [40, 5, 120], fxspeed: [50, 10, 150], scan: false,
+  hover: { none: 'None', lift: 'Lift', bounce: 'Bounce', glitch: 'Glitch', shine: 'Glow' }, turn: { fade: 'Fade', slide: 'Slide', zoom: 'Zoom', glitch: 'Glitch', none: 'None' }, spark: { none: 'None', stars: 'Stars', hearts: 'Hearts', notes: 'Notes', petals: 'Petals', bubbles: 'Bubbles' },
+  sticker: { none: 'Still', bob: 'Float', sway: 'Sway', hop: 'Hop' }, stickersize: [180, 60, 400],
+  sounds: { off: 'Off', soft: 'Soft', neon: 'Neon', idol: 'Idol', retro: 'Retro' }, soundvol: [50, 0, 100],
+  lite: false, css: '',
+}
+const first = v => Array.isArray(v) ? v[0] : typeof v === 'object' ? Object.keys(v)[0] : v
+export const DEFAULTS = Object.fromEntries(Object.entries(SHAPE).map(([k, v]) => [k, first(v)]))
+/** Only known keys with allowed values get through. */
+export function clean(p) {
+  const out = { ...DEFAULTS }
+  for (const [k, rule] of Object.entries(SHAPE)) {
+    const v = p?.[k]
+    if (Array.isArray(rule)) { if (Number.isFinite(v)) out[k] = Math.max(rule[1], Math.min(rule[2], Math.round(v))) }
+    else if (typeof rule === 'object') { if (Object.hasOwn(rule, v)) out[k] = v }
+    else if (typeof rule === 'boolean') { if (typeof v === 'boolean') out[k] = v }
+    else if (k === 'css') { if (typeof v === 'string') out[k] = v.slice(0, 1e5) }
+    else if (/^#[0-9a-f]{6}$/i.test(v) || v === '' && rule === '') out[k] = v
+  }
+  return out
+}
+
+const READY = {
+  Kaiku: {}, Glow: { back: 'glow', layout: 'top' }, Black: { back: 'plain', dark: 100, glow: 0 }, Midnight: { back: 'glow', dark: 82, glow: 22, accent: '#8ea2ff' }, Paper: { theme: 'light', back: 'glow', accent: '#d9542f', glow: 25 },
+  Cyberpunk: { accent: '#fcee0a', accent2: '#00f0ff', base: '#12061f', panel: '#0b0614', ink: '#eafcff', dark: 45, back: 'cover', backblur: 25, shade: 78, frame: 'neon', round: 0, solid: 82, font: 'tech', caps: true, fx: 'grid', scan: true, hover: 'glitch', turn: 'glitch', spark: 'stars', sounds: 'neon' },
+  'Idol stage': { accent: '#39c5bb', accent2: '#ff5fa8', base: '#0f2f38', ink: '#f2fffd', dark: 25, back: 'cover', backblur: 70, shade: 50, frame: 'glass', round: 140, font: 'round', fx: 'notes', fxcount: 26, hover: 'bounce', turn: 'zoom', spark: 'hearts', sticker: 'hop', sounds: 'idol' },
+  'Old school': { theme: 'light', accent: '#000080', accent2: '#1084d0', base: '#008080', panel: '#c0c0c0', ink: '#000000', back: 'plain', dark: 0, frame: 'bevel', round: 0, blur: 0, solid: 100, font: 'old', turn: 'none', sounds: 'retro', layout: 'top' },
+  Terminal: { accent: '#35ff7a', accent2: '#0fae4c', base: '#020a04', panel: '#020a04', ink: '#b6ffcb', dark: 30, back: 'plain', frame: 'neon', round: 0, solid: 80, font: 'mono', fx: 'code', scan: true, turn: 'none', sounds: 'retro' },
+}
+
+// ---- files: pictures, a font, sounds. Kept in the browser's database; they're too big for localStorage.
+const PICTURES = { image: ['Background picture', 'image/*'], sticker: ['Sticker', 'image/*'], cursor: ['Mouse pointer', 'image/*'], font: ['Font', '.ttf,.otf,.woff,.woff2'] }
+const LIMIT = 15e6
+const db = new Promise((ok, no) => { const r = indexedDB.open('kaiku', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+const kv = async (mode, fn) => { const t = (await db).transaction('kv', mode), r = fn(t.objectStore('kv')); return new Promise((ok, no) => { t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(new Error('There’s no room to save this theme.')) }) }
+const read = async (k, or) => await kv('readonly', s => s.get(k)) ?? or
+const store = (k, v) => kv('readwrite', s => s.put(v, k))
+
+export const prefs = clean({ ...JSON.parse(localStorage.prefs ?? '{}') })
+let files = {}, links = {}, before
+const sheet = new CSSStyleSheet()
+document.adoptedStyleSheets = [sheet]
+const bright = c => { const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return r * .3 + g * .59 + b * .11 > 120 }
+
+export function look(change) {
+  Object.assign(prefs, change)
+  localStorage.prefs = JSON.stringify(prefs)
+  const p = prefs, root = document.documentElement
+  for (const k of ['theme', 'back', 'layout', 'frame', 'hover', 'sticker']) root.dataset[k] = p[k]
+  for (const k of ['compact', 'lite', 'scan', 'caps']) root.classList.toggle(k, p[k])
+  root.classList.toggle('pointer', !!links.cursor)
+  const vars = {
+    accent: p.accent, accent2: p.accent2, dark: p.dark + '%', glowing: p.glow / 100, blur: p.blur + 'px', size: p.size / 100, on: bright(p.accent) ? '#1a0f0b' : '#fff', round: p.round / 100, shaded: p.shade / 100, font: FONTS[p.font][1], stickersize: p.stickersize + 'px',
+    base: p.base, lift: p.base && `color-mix(in srgb,${p.base},#fff 7%)`, bg: p.base && `color-mix(in srgb,${p.base},#000 ${p.dark}%)`,
+    glass: p.panel && `color-mix(in srgb,${p.panel} ${p.solid}%,#ffffff0d)`, deep: p.panel,
+    text: p.ink, dim: p.ink && `color-mix(in srgb,${p.ink},transparent 24%)`, raise: p.ink && `color-mix(in srgb,${p.ink},transparent 90%)`, line: p.ink && `color-mix(in srgb,${p.ink},transparent 86%)`,
+    cursor: links.cursor && `url(${links.cursor}) 2 2,default`,
+  }
+  for (const [k, v] of Object.entries(vars)) v === '' || v == null ? root.style.removeProperty('--' + k) : root.style.setProperty('--' + k, v)
+  // Constructed sheets ignore @import, and the page's rules block pictures from other sites.
+  if (sheet.text !== p.css) { sheet.text = p.css; sheet.replaceSync(p.css) }
+  backdrop({ kind: p.lite && p.back === 'cover' ? 'glow' : p.back, blur: p.backblur, picture: links.image })
+  setFx(p); setSounds(p.sounds, p.soundvol)
+}
+async function setFiles(next) {
+  files = next
+  Object.values(links).forEach(URL.revokeObjectURL)
+  links = Object.fromEntries(['image', 'sticker', 'cursor'].filter(k => files[k]).map(k => [k, URL.createObjectURL(files[k])]))
+  $('#sticker').replaceChildren(...links.sticker ? [h('img', { src: links.sticker, alt: '' })] : [])
+  document.fonts.forEach(f => f.family === 'KaikuOwn' && document.fonts.delete(f))
+  if (files.font) await files.font.arrayBuffer().then(b => new FontFace('KaikuOwn', b).load()).then(f => document.fonts.add(f)).catch(() => toast('That font file can’t be used.'))
+  await ownSounds(files)
+  look({})
+}
+async function wear(p, f = {}) {
+  before = { p: { ...prefs }, f: files }
+  // Comfort settings are the person's, not the theme's.
+  const { size, compact, lite } = prefs
+  look({ ...clean(p), size, compact, lite })
+  await setFiles(f); await store('files', f)
+}
+export const loadTheme = async () => { await setFiles(await read('files', {})); sound('start') }
+
+addEventListener('click', e => { if (prefs.spark !== 'none' && !prefs.lite && e.clientX) burst(e.clientX, e.clientY, prefs.spark, [prefs.accent, prefs.accent2]) }, true)
+export function turnPage(page) {
+  if (prefs.lite || prefs.turn === 'none' || matchMedia('(prefers-reduced-motion:reduce)').matches) return
+  const [frames, duration] = {
+    fade: [[{ opacity: .3 }, { opacity: 1 }], 140], slide: [[{ opacity: 0, transform: 'translateX(40px)' }, { opacity: 1, transform: 'none' }], 240], zoom: [[{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], 260],
+    glitch: [[{ transform: 'translateX(-14px) skewX(9deg)', clipPath: 'inset(0 0 62% 0)' }, { transform: 'translateX(11px) skewX(-6deg)', clipPath: 'inset(38% 0 20% 0)' }, { transform: 'translateX(-5px)', clipPath: 'inset(10% 0 0 0)' }, { transform: 'none', clipPath: 'inset(0)' }], 230],
+  }[prefs.turn]
+  page.animate(frames, { duration, easing: prefs.turn === 'glitch' ? 'steps(4)' : 'cubic-bezier(.2,.8,.3,1)' })
+}
+
+// ---- sharing: a theme file is JSON with its files inside
+const asText = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob) })
+const KINDS = { image: /^image\/(png|jpeg|gif|webp|avif)$/, sticker: /^image\/(png|jpeg|gif|webp|avif)$/, cursor: /^image\/png$/, font: /./ }
+async function pack(name, p, f) {
+  const out = {}
+  for (const k in f) out[k] = await asText(f[k])
+  return JSON.stringify({ kaiku: 1, name, look: p, files: out })
+}
+export function unpack(text) {
+  let t
+  try { t = JSON.parse(text) } catch {}
+  if (t?.kaiku !== 1) throw new Error('That isn’t a Kaiku theme.')
+  const out = {}
+  for (const [k, v] of Object.entries(t.files ?? {})) {
+    const m = typeof v === 'string' && v.length < LIMIT * 1.4 && v.match(/^data:([\w.+\/-]*);base64,([\w+\/=]+)$/)
+    if (!m || !(KINDS[k]?.test(m[1]) || Object.hasOwn(EVENTS, k))) continue
+    out[k] = new Blob([Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))], { type: m[1] })
+  }
+  return { name: String(t.name || 'Shared theme').slice(0, 40), p: clean(t.look), f: out }
+}
+async function bring(file) {
+  if (file.size > LIMIT * 4) throw new Error('That theme is too big.')
+  const { name, p, f } = unpack(await file.text())
+  const use = async css => { $('#dlg').close(); await wear({ ...p, css }, f); await keep(name) }
+  if (!p.css) return use('')
+  dialog(`Add “${name}”?`, h('p', null, 'This theme includes its own style code. Code can move or hide parts of Kaiku, but it can’t read your music or account. If anything looks wrong, press Ctrl + Shift + R to go back to the standard look.'),
+    h('.bar', null, h('button.solid', { onclick: act(() => use('')) }, 'Add without code'), h('button.quiet', { onclick: act(() => use(p.css)) }, 'Add with code')))
+}
+const mine = () => read('mine', {})
+async function keep(name) {
+  await store('mine', { ...await mine(), [name]: { p: { ...prefs }, f: files } })
+  toast(`Saved “${name}”`); redraw()
+}
+export async function plainLook() { await wear({}); toast('Back to the standard look'); redraw() }
+addEventListener('keydown', e => { if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); act(plainLook)() } }, true)
+
+/** Smaller pictures load faster. Moving ones (GIF) are kept as they are. */
+async function shrink(file, px, type = 'image/webp') {
+  if (file.type === 'image/gif' && px > 64) return file
+  const b = await createImageBitmap(file).catch(() => { throw new Error('That picture can’t be opened.') })
+  const k = Math.min(1, px / Math.max(b.width, b.height)), c = document.createElement('canvas')
+  c.width = Math.max(1, b.width * k); c.height = Math.max(1, b.height * k)
+  c.getContext('2d').drawImage(b, 0, 0, c.width, c.height)
+  return new Promise(ok => c.toBlob(ok, type, .86))
+}
+
+// ---- controls, shared with the settings page
+export const choose = (options, value, set, label) => { const s = h('select', { ariaLabel: label, onchange: () => set(s.value) }, Object.entries(options).map(([value_, t]) => h('option', { value: value_, selected: value_ === value }, t))); return s }
+export const flip = (on, set) => { const c = h('input.switch', { type: 'checkbox', role: 'switch', checked: on, onchange: () => set(c.checked) }); return c }
+/** One settings row: words on the left, control on the right. */
+export const opt = (title, note, control) => h(control.matches('input, select') ? 'label.opt' : '.opt', null, h('span', null, title, note && h('small', null, note)), control)
+export const group = (id, title, ...rows) => h('section', { id: 'set-' + id }, h('h2', null, title), ...rows)
+function slide(label, key, unit = '%') {
+  const [, min, max] = SHAPE[key], out = h('output', null, prefs[key] + unit)
+  const r = h('input', { type: 'range', min, max, value: prefs[key], oninput: () => { out.textContent = r.value + unit; paint(); look({ [key]: +r.value }) } })
+  const paint = () => r.style.setProperty('--fill', (r.value - min) / (max - min) * 100 + '%')
+  paint()
+  return h('label.opt.slide', null, h('span', null, label), r, out)
+}
+const list = (title, key, note) => opt(title, note, choose(SHAPE[key], prefs[key], v => { look({ [key]: v }); redraw() }))
+const check = (title, key, note) => opt(title, note, flip(prefs[key], v => look({ [key]: v })))
+function color(title, key, note, or) {
+  const c = h('input', { type: 'color', value: prefs[key] || or, ariaLabel: title, oninput: () => { look({ [key]: c.value }); clear.hidden = !or } })
+  const clear = h('button.quiet', { ariaLabel: `Standard ${title.toLowerCase()}`, hidden: !or || !prefs[key], onclick: () => { look({ [key]: '' }); c.value = or; clear.hidden = true } }, 'Standard')
+  return opt(title, note, h('span.bar', null, clear, c))
+}
+function file(key, title, accept, note) {
+  const input = h('input', { type: 'file', accept, hidden: true, onchange: act(async () => {
+    const f = input.files[0]
+    if (!f) return
+    if (f.size > LIMIT) throw new Error('That file is too big. The limit is 15 MB.')
+    const ready = key === 'image' ? await shrink(f, 1920) : key === 'sticker' ? await shrink(f, 800) : key === 'cursor' ? await shrink(f, 32, 'image/png') : f
+    await setFiles({ ...files, [key]: ready }); await store('files', files)
+    if (key === 'image') look({ back: 'image' })
+    if (key === 'font') look({ font: 'own' })
+    if (key in EVENTS) { if (prefs.sounds === 'off') look({ sounds: 'soft' }); sound(key) }
+    redraw()
+  }) })
+  const drop = act(async () => { const { [key]: _, ...rest } = files; await setFiles(rest); await store('files', rest); if (key === 'image' && prefs.back === 'image') look({ back: 'cover' }); if (key === 'font') look({ font: 'system' }); redraw() })
+  return opt(title, note, h('span.bar', null, key in EVENTS && h('button.quiet', { ariaLabel: `Hear ${title}`, onclick: e => { e.stopPropagation(); sound(key) } }, icon('play', true)), files[key] && h('button.quiet', { onclick: drop }, 'Remove'), h('button.quiet', { ariaLabel: `Choose ${title.toLowerCase()}`, onclick: () => input.click() }, files[key] ? 'Change' : 'Choose…'), input))
+}
+function tile(name, p, f, active, extra) {
+  p = clean(p)
+  const b = h('button', { ariaPressed: active, onclick: act(async () => { await wear(p, f); redraw(); [...document.querySelectorAll('.looks button')].find(x => x.dataset.look === name)?.focus() }) }, h('i', null, h('u'), h('u'), h('u')), name)
+  b.dataset.look = name
+  const i = b.firstChild, light = p.theme === 'light'
+  Object.assign(i.style, { background: p.base ? `color-mix(in srgb,${p.base},#000 ${p.dark}%)` : light ? '#ece8e4' : p.back === 'cover' ? `linear-gradient(135deg,#7a4a52,#1d2a44)` : `color-mix(in srgb,#2b3047,#000 ${p.dark}%)`, borderRadius: 12 * p.round / 100 + 'px', color: p.accent })
+  i.children[0].style.background = p.panel || (light ? '#fff' : '#ffffff24'); i.children[1].style.background = p.accent; i.children[2].style.background = p.accent2
+  return extra ? h('.own', null, b, extra) : b
+}
+const same = p => { const c = clean(p); return Object.keys(DEFAULTS).every(k => ['size', 'compact', 'lite'].includes(k) || c[k] === prefs[k]) }
+export const gallery = () => h('.looks', null, Object.entries(READY).map(([n, p]) => tile(n, p, {}, same(p) && !Object.keys(files).length)))
+
+const TABS = { themes: 'Themes', colors: 'Colors', back: 'Background', shape: 'Shape and text', motion: 'Motion', sound: 'Sounds', code: 'Code' }
+let tab = 'themes'
+const BODY = {
+  async themes() {
+    const own = Object.entries(await mine()), name = h('input', { placeholder: 'Name your theme', ariaLabel: 'Theme name', maxLength: 40, required: true })
+    const open = h('input', { type: 'file', accept: '.kaikutheme,.json', hidden: true, ariaLabel: 'Theme file', onchange: act(() => open.files[0] && bring(open.files[0])) })
+    return [group('ready', 'Ready-made', gallery()),
+      own.length > 0 && group('mine', 'My themes', h('.looks', null, own.map(([n, t]) => tile(n, t.p, t.f, false, h('span.bar', null,
+        h('button.quiet', { ariaLabel: `Share ${n}`, onclick: act(async () => toast(`Saved to ${await invoke('save_theme', { name: n, data: await pack(n, t.p, t.f) })}`)) }, 'Share'),
+        h('button.quiet', { ariaLabel: `Delete ${n}`, onclick: () => dialog(`Delete “${n}”?`, h('.bar', null, h('button.solid', { onclick: act(async () => { const { [n]: _, ...rest } = await mine(); await store('mine', rest); $('#dlg').close(); redraw() }) }, 'Delete'), h('button.quiet', { onclick: () => $('#dlg').close() }, 'Keep'))) }, 'Delete')))))),
+      group('save', 'Make it yours', h('p.dim', null, 'Pick a theme to start from, change anything in the other tabs, then save it here. Share makes one file in your Downloads folder that friends can add.'),
+        h('form.bar', { onsubmit: act(async e => { e.preventDefault(); await keep(name.value.trim() || 'My theme') }) }, name, h('button.solid', null, 'Save theme'), h('button.quiet', { type: 'button', onclick: () => open.click() }, 'Add a theme file…'), open,
+          before && h('button.quiet', { type: 'button', onclick: act(async () => { const b = before; await wear(b.p, b.f); redraw() }) }, 'Undo theme change')))]
+  },
+  colors: () => [group('colors', 'Colors', color('Main color', 'accent', 'Buttons, sliders and the playing track'), color('Second color', 'accent2', 'Effects and neon lines'), color('Background color', 'base', null, '#161926'), color('Panel color', 'panel', null, '#232739'), color('Text color', 'ink', null, '#f5f3f8'),
+    list('Theme', 'theme', 'Light or dark menus and lists'), slide('Darkness', 'dark'))],
+  back: () => [group('back', 'Background', list('Behind everything', 'back'), file('image', 'Background picture', PICTURES.image[1], 'Moving GIFs work too'), ['cover', 'image'].includes(prefs.back) && slide('Blur', 'backblur'), ['cover', 'image'].includes(prefs.back) && slide('Dim', 'shade'), prefs.back === 'glow' && slide('Glow', 'glow')),
+    group('sticker', 'Sticker', file('sticker', 'Sticker picture', PICTURES.sticker[1], 'A character or logo that stands above the player. A PNG or GIF without background looks best'), files.sticker && list('Movement', 'sticker'), files.sticker && slide('Height', 'stickersize', ' px'))],
+  shape: () => [group('shape', 'Shape', list('Home, DJ and stats', 'layout'), list('Panels', 'frame'), slide('Round corners', 'round'), slide('Solid panels', 'solid'), slide('Glass blur', 'blur', ' px')),
+    group('text', 'Text', list('Font', 'font'), file('font', 'Font file', PICTURES.font[1]), check('Capital letters in titles', 'caps'), slide('Text size', 'size'), check('Compact lists', 'compact', 'Fits more tracks on screen')), group('pointer', 'Mouse', file('cursor', 'Mouse pointer', PICTURES.cursor[1]))],
+  motion: () => [group('motion', 'Motion', list('Moving background', 'fx'), prefs.fx !== 'none' && prefs.fx !== 'grid' && slide('How many', 'fxcount', ''), prefs.fx !== 'none' && slide('Speed', 'fxspeed', ''), check('Old screen lines', 'scan'), list('Pointing at covers', 'hover'), list('Changing page', 'turn'), list('Clicking', 'spark'),
+    check('Simple effects', 'lite', 'No blur or animation, for slow computers'))],
+  sound: () => [group('sounds', 'Sounds', list('Sound set', 'sounds', 'Played by buttons and messages, over your music'), slide('Loudness', 'soundvol')), prefs.sounds !== 'off' && group('ownsounds', 'Your own sounds', ...Object.entries(EVENTS).map(([k, t]) => file(k, t, 'audio/*', files[k] && 'Your file')))],
+  code() {
+    const t = h('textarea', { value: prefs.css, spellcheck: false, rows: 16, ariaLabel: 'Style code', placeholder: '.card { rotate: -1deg }\n#dock { border: 2px dashed var(--accent2) }', oninput: () => look({ css: t.value }) })
+    return [group('code', 'Style code', h('p.dim', null, 'For anything the other tabs can’t do: write CSS and it applies as you type. If you lock yourself out, press Ctrl + Shift + R.'), t,
+      h('p.dim', null, 'Parts: #side, #page, #panel, #dock, #cover, #fx, #sticker, .card, .track, .glass. Colors: --accent, --accent2, --bg, --text, --glass.'))]
+  },
+}
+async function redraw() {
+  const at = $('#maker')
+  if (at) at.replaceWith(await maker())
+}
+async function maker() {
+  const kids = await BODY[tab]()
+  return h('.settings', { id: 'maker' }, h('h1', null, 'Theme maker'), h('.bar', { role: 'tablist' }, Object.entries(TABS).map(([k, t]) => h('button.chip', { role: 'tab', ariaSelected: k === tab, ariaPressed: k === tab, onclick: () => { tab = k; redraw() } }, t))), ...kids.filter(Boolean))
+}
+export const themePage = async t => { if (Object.hasOwn(TABS, t ?? '')) tab = t; return [await maker()] }

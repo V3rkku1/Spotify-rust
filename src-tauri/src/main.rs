@@ -119,6 +119,83 @@ fn ready_to_show(app: AppHandle) {
     show(&app);
 }
 
+/// Puts a shared theme in the Downloads folder, under a name that isn't taken.
+#[tauri::command(async)]
+fn save_theme(app: AppHandle, name: String, data: String) -> Result<String, String> {
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    save_new(&dir, &name, data.as_bytes()).map_err(|e| format!("Can't save the theme: {e}"))
+}
+
+fn save_new(dir: &std::path::Path, name: &str, data: &[u8]) -> std::io::Result<String> {
+    let safe: String = name.chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).take(40).collect();
+    let safe = Some(safe.trim()).filter(|s| !s.is_empty()).unwrap_or("theme");
+    // "Kaiku" in front also keeps clear of names Windows reserves, such as CON.
+    for n in 1..1000 {
+        let file = dir.join(if n == 1 { format!("Kaiku {safe}.kaikutheme") } else { format!("Kaiku {safe} {n}.kaikutheme") });
+        match std::fs::File::create_new(&file) {
+            Ok(mut f) => return std::io::Write::write_all(&mut f, data).map(|_| file.display().to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
+}
+
+fn client_id(text: &str) -> Option<String> {
+    let t = text.trim();
+    (t.len() == 32 && t.bytes().all(|b| b.is_ascii_hexdigit())).then(|| t.to_string())
+}
+
+/// The copied text, only if it looks like a Client ID. Setup asks for it after opening Spotify's page.
+#[tauri::command]
+fn copied_id() -> Option<String> {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::{Foundation::HGLOBAL, System::{DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard}, Memory::{GlobalLock, GlobalSize, GlobalUnlock}}};
+        const CF_UNICODETEXT: u32 = 13;
+        OpenClipboard(None).ok()?;
+        let text = GetClipboardData(CF_UNICODETEXT).ok().and_then(|h| {
+            let h = HGLOBAL(h.0);
+            let p = GlobalLock(h) as *const u16;
+            if p.is_null() {
+                return None;
+            }
+            // A Client ID is 32 characters: never copy more than a little.
+            let all = std::slice::from_raw_parts(p, (GlobalSize(h) / 2).min(64));
+            let text = String::from_utf16_lossy(all.split(|c| *c == 0).next().unwrap_or(&[]));
+            let _ = GlobalUnlock(h);
+            Some(text)
+        });
+        let _ = CloseClipboard();
+        client_id(&text?)
+    }
+    #[cfg(not(windows))]
+    client_id("")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_client_ids_leave_the_clipboard() {
+        assert_eq!(client_id(" 0123456789abcdef0123456789ABCDEF\r\n").as_deref(), Some("0123456789abcdef0123456789ABCDEF"));
+        assert!(client_id("my secret password").is_none() && client_id(&"g".repeat(32)).is_none());
+    }
+
+    #[test]
+    fn themes_never_overwrite_or_escape() {
+        let dir = std::env::temp_dir().join(format!("kaiku-themes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = save_new(&dir, "../..\\Neon: 1", b"a").unwrap();
+        let b = save_new(&dir, "../..\\Neon: 1", b"b").unwrap();
+        assert!(a.ends_with("Kaiku Neon 1.kaikutheme") && b.ends_with("Kaiku Neon 1 2.kaikutheme"), "{a} {b}");
+        assert_eq!(std::path::Path::new(&a).parent(), Some(dir.as_path()));
+        assert_eq!(std::fs::read(&a).unwrap(), b"a");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 static SHOWN: AtomicBool = AtomicBool::new(false);
 
 fn show(app: &AppHandle) {
@@ -253,7 +330,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_eq, ready_to_show, lyrics::lyrics, open_spotify, mini, update_check, update_install
+            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_eq, ready_to_show, save_theme, copied_id, lyrics::lyrics, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")
