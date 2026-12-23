@@ -11,11 +11,20 @@ export function parse(lrc) {
   return lines.map((l, i) => ({ ...l, end: lines[i + 1]?.at ?? l.at + 5000 }))
 }
 
+/** Words without times: spread over the song by length, leaving room for an intro and an ending. */
+export function guess(plain, dur) {
+  const lines = plain.trim().split('\n').map(t => t.trim()), size = t => t ? 12 + t.length : 14
+  const total = lines.reduce((n, t) => n + size(t), 0), start = Math.min(dur * .07, 15e3), room = dur * .94 - start
+  let n = 0
+  const out = lines.map(text => { const at = start + n / total * room; n += size(text); return { at, text, end: start + n / total * room } })
+  return start > 4000 ? [{ at: 0, text: '', end: start }, ...out] : out
+}
+
 const known = new Map()
 function load(t) {
   if (!known.has(t.uri)) {
     if (known.size > 50) known.delete(known.keys().next().value)
-    const p = invoke('lyrics', { title: t.name, artist: t.artists[0]?.name ?? '', album: t.album?.name ?? '', secs: t.dur / 1000 })
+    const p = invoke('lyrics', { title: t.name, artists: t.artists.map(a => a.name), album: t.album?.name ?? '', secs: t.dur / 1000 })
     known.set(t.uri, p)
     p.catch(() => known.delete(t.uri))
   }
@@ -52,9 +61,11 @@ export function lyricsPage() {
     if (track !== t) return
     if (r.error) return note(r.error)
     if (r.instrumental) return note('This one’s instrumental. Enjoy.')
-    if (!r.synced) return r.plain ? box.replaceChildren(h('p.dim', null, 'These lyrics aren’t timed, so they don’t follow the music.'), h('p.still', null, r.plain)) : note('No lyrics found for this song.')
-    lines = parse(r.synced)
-    box.replaceChildren(...lines.map(line), h('p.dim', null, 'Lyrics from LRCLIB'))
+    if (!r.synced && !r.plain) return note('Nobody has added lyrics for this song yet. You can add them at lrclib.net.')
+    lines = r.synced ? parse(r.synced) : guess(r.plain, t.dur)
+    // Guessed times are good enough to follow, not to light up words.
+    box.classList.toggle('guess', !r.synced)
+    box.replaceChildren(...lines.map(line), h('p.dim', null, r.synced ? 'Lyrics from LRCLIB' : 'Lyrics from LRCLIB. This song has no timing, so the place is a guess.'))
     follow()
   }
   const follow = () => {

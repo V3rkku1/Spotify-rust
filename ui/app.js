@@ -1,4 +1,4 @@
-import { $, h, icon, toast, act, api, get, write, forget, invoke, throttle, norm, pic, time, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
+import { $, h, icon, toast, act, api, get, recall, write, forget, invoke, throttle, norm, pic, time, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
 import './glass.js'
 import { lyricsPage } from './lyrics.js'
 import { look, loadTheme, themePage, turnPage, gallery, opt, group, flip, choose } from './theme.js'
@@ -97,7 +97,8 @@ function card(x) {
     h('button.go', { ariaLabel: `Play ${x.name}`, onclick: go }, icon('play', true)))
 }
 const grid = (items, one) => h(one ? '.grid.row1' : '.grid', null, items.filter(Boolean).map(card))
-const section = (title, items, href) => items.length > 0 && h('section', null, h('h2', null, title, href && h('a', { href }, 'See all')), grid(items, true))
+/** 'Title.class', items, link to all of them */
+const section = (title, items, href) => items.length > 0 && h('section' + (title.match(/\.\w+$/) ?? ''), null, h('h2', null, title.replace(/\.\w+$/, ''), href && h('a', { href }, 'See all')), grid(items, true))
 const empty = (text, button) => h('.empty', null, h('p', null, text), button)
 
 /** Endless list. `render(item, index)` may be async per page through `prepare(items)`. */
@@ -165,18 +166,18 @@ const PAGES = {
   async home() {
     const hour = new Date().getHours()
     const [recent, lists, artists, tracks, fresh] = await Promise.allSettled([
-      get('/me/player/recently-played?limit=50', 2), get('/me/playlists?limit=20'), get('/me/top/artists?limit=10&time_range=short_term', 60),
-      get('/me/top/tracks?limit=10&time_range=short_term', 60), get('/search?q=tag:new&type=album&limit=10', 60)])
+      recall('/me/player/recently-played?limit=50', 2), recall('/me/playlists?limit=20'), recall('/me/top/artists?limit=10&time_range=short_term', 60),
+      recall('/me/top/tracks?limit=10&time_range=short_term', 60), recall('/search?q=tag:new&type=album&limit=10', 60)])
     const val = (r, f) => r.status === 'fulfilled' ? f(r.value) ?? [] : []
     const albums = new Map(val(recent, r => r.items).map(i => [i.track.album?.uri, i.track.album]))
     albums.delete(undefined)
     if ([recent, lists, artists, tracks, fresh].every(r => r.status === 'rejected')) throw recent.reason
-    return [h('h1', null, `${hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}${me.display_name ? `, ${me.display_name}` : ''}`),
-      albums.size > 0 && h('section', null, h('h2', null, 'Jump back in', h('a', { href: '#/stats/recent' }, 'See all')), h('.tiles', null, [...albums.values()].slice(0, 6).map(card))),
-      section('Your playlists', val(lists, r => r.items), '#/library/playlists'),
-      section('On repeat this month', val(tracks, r => r.items), '#/stats/short_term'),
-      section('Your artists', val(artists, r => r.items)),
-      section('New albums', val(fresh, r => r.albums?.items))]
+    return [h('h1.hello', null, `${hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}${me.display_name ? `, ${me.display_name}` : ''}`),
+      albums.size > 0 && h('section.recent', null, h('h2', null, 'Jump back in', h('a', { href: '#/stats/recent' }, 'See all')), h('.tiles', null, [...albums.values()].slice(0, 6).map(card))),
+      section('Your playlists.lists', val(lists, r => r.items), '#/library/playlists'),
+      section('On repeat this month.repeat', val(tracks, r => r.items), '#/stats/short_term'),
+      section('Your artists.artists', val(artists, r => r.items)),
+      section('New albums.fresh', val(fresh, r => r.albums?.items))]
   },
 
   async search(type, q) {
@@ -412,7 +413,7 @@ async function setup() {
         h('li', null, h('button.quiet', { type: 'button', onclick: act(async () => { await navigator.clipboard.writeText(CALLBACK); await invoke('open_spotify', { url: DASHBOARD + '/create' }); watching = true; say.textContent = 'The Redirect URI is copied. Paste it on Spotify’s page.' }) }, 'Open Spotify’s “Create app” page')),
         h('li', null, 'Type any name and description. Paste the ', h('b', null, 'Redirect URI'), ', tick ', h('b', null, 'Web API'), ' and save.', copyRow('Redirect URI', CALLBACK)),
         h('li', null, 'Copy the ', h('b', null, 'Client ID'), s.os === 'windows' ? ' and come back. Kaiku fills it in by itself.' : ' and paste it here.')),
-      paste('Client ID', 'Sign in', 'Finish signing in in your browser…', async clientId => { await invoke('login', { clientId }); await begin(); await setup() })],
+      paste('Client ID', 'Sign in', 'Finish signing in in your browser…', async clientId => { await invoke('login', { clientId }); forget(true); await begin(); await setup() })],
     2: () => ['Turn on sound', h('p', null, 'Kaiku plays through Soloist, Spotify’s own player. It downloads it from Spotify and keeps it up to date.'),
       ...s.key && !anew ? [say, h('.bar', null, h('button.solid', { onclick: work('Starting the player…', async () => { await startEngine(expired()); return 'Starting the player…' }) }, 'Start the player'), h('button.quiet', { onclick: () => { anew = true; act(setup)() } }, 'Use a new key'), later)]
         : [h('ol', null, h('li', null, ext(DASHBOARD + '/soloist', 'Open Spotify’s player key page', 'button.quiet')), h('li', null, 'Copy your key and paste it here. It stays on this computer.')),
@@ -466,8 +467,8 @@ PAGES.settings = async () => {
   const button = (text, fn) => h('button.quiet', { onclick: act(fn) }, text)
   const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the track': 'L', 'Full-screen player': 'F', Lyrics: 'Y', 'Shrink the library': 'Ctrl + B', 'Standard look': 'Ctrl + Shift + R', Search: 'Ctrl + K' }
   return [h('.settings', null, h('.bar', null, h('h1', null, 'Settings'), find),
-    group('account', 'Account', opt(me.display_name ?? 'Signed in', 'Spotify Premium account', button('Sign out', async () => { await invoke('logout'); forget(); setSignedIn(false); await setup() }))),
-    group('look', 'Look', opt('Theme maker', 'Themes, colors, backgrounds, fonts, motion and sounds', button('Open', () => { location.hash = '#/theme/themes' })), opt('Background', 'Your own picture, GIF or video behind the app', button('Change', () => { location.hash = '#/theme/back' }))),
+    group('account', 'Account', opt(me.display_name ?? 'Signed in', 'Spotify Premium account', button('Sign out', async () => { await invoke('logout'); forget(true); setSignedIn(false); await setup() }))),
+    group('look', 'Look', opt('Theme maker', 'Themes, colors, backgrounds, fonts, motion and sounds', button('Open', () => { location.hash = '#/theme/themes' })), opt('Hide parts', 'Choose what the sidebar, player and Home show', button('Choose', () => { location.hash = '#/theme/layout' })), opt('Background', 'Your own picture, GIF or video behind the app', button('Change', () => { location.hash = '#/theme/back' }))),
     group('layout', 'Layout', opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)), opt('Show the now playing panel', null, flip(!document.body.classList.contains('solo'), on => panel(!on)))),
     group('sound', 'Sound',
       h('.opt', null, h('span', null, 'Sound on this computer', state), h('span.bar', null, s.key && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),
@@ -563,6 +564,8 @@ async function route() {
   if (name === 'settings' && args[0]) document.getElementById('set-' + args[0])?.scrollIntoView()
 }
 addEventListener('hashchange', route)
+let freshen
+addEventListener('fresh', () => { clearTimeout(freshen); freshen = setTimeout(() => { if (/^(#\/home)?$/.test(location.hash) && page.scrollTop < 40) route() }, 300) })
 
 let typing
 $('#q').onfocus = () => { if (!$('#q').value) location.hash = '#/search' }
@@ -591,7 +594,7 @@ addEventListener('keydown', e => {
 
 async function begin() {
   forget()
-  me = await get('/me', 1440)
+  me = await recall('/me', 1440)
   djName(me.display_name)
   setSignedIn(true)
   shelf()
@@ -627,7 +630,7 @@ const quietly = () => lookForUpdate().catch(() => {}) // offline or no release y
 quietly()
 setInterval(quietly, 6 * 3600e3)
 
-$('#places').append(...[['home', '#/home', 'Home'], ['orb', '#/dj', 'DJ'], ['stats', '#/stats/short_term', 'Your stats'], ['heart', '#/library/tracks', 'Liked songs'], ['brush', '#/theme', 'Theme maker']].map(([i, href, t]) => h('a', { href, title: t }, icon(i), h('span', null, t))))
+$('#places').append(...[['home', '#/home', 'Home'], ['orb', '#/dj', 'DJ'], ['stats', '#/stats/short_term', 'Your stats'], ['heart', '#/library/tracks', 'Liked songs'], ['brush', '#/theme', 'Theme maker']].map(([i, href, t]) => h('a.to-' + i, { href, title: t }, icon(i), h('span', null, t))))
 look({})
 invoke('ready_to_show')
 loadTheme().catch(() => {}) // a theme without its files still works

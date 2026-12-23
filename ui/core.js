@@ -80,7 +80,19 @@ export function get(path, minutes = 10) {
   value.catch(() => cache.delete(path))
   return value
 }
-export const forget = () => cache.clear()
+/** Like get, but answers at once with what it said last time. A changed answer arrives as a 'fresh' event. */
+export function recall(path, minutes) {
+  const key = 'page:' + path, old = localStorage[key]
+  const now = get(path, minutes).then(v => {
+    const s = JSON.stringify(v)
+    if (s !== old) { try { localStorage[key] = s } catch {} if (old) dispatchEvent(new Event('fresh')) }
+    return v
+  })
+  if (!old) return now
+  now.catch(() => {})
+  return Promise.resolve(JSON.parse(old))
+}
+export const forget = account => { cache.clear(); if (account) Object.keys(localStorage).filter(k => k.startsWith('page:')).forEach(k => localStorage.removeItem(k)) }
 export async function write(method, path, body, jpeg) {
   const r = await api(method, path, body, jpeg)
   forget()

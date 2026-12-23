@@ -4,13 +4,26 @@ import { backdrop } from './glass.js'
 import { setFx, burst } from './fx.js'
 import { EVENTS, setSounds, ownSounds, sound } from './sound.js'
 
+/** What can be hidden: [name, what CSS to hide]. Settings always stays reachable. */
+const PARTS = {
+  Sidebar: { dj: ['DJ', '#places .to-orb,nav>a[href="#/dj"]'], stats: ['Your stats', '#places .to-stats,nav>a[href^="#/stats"]'], liked: ['Liked songs', '#places .to-heart,#shelf .liked'], maker: ['Theme maker', '#places .to-brush'], kinds: ['Library filters', '#kinds'], side: ['Whole sidebar', '#side'] },
+  'Top bar': { logo: ['Name and logo', '#brand'], arrows: ['Back and forward', '#back,#fwd'], eq: ['Equalizer', '#equalizer'], brush: ['Theme maker', '#customize'] },
+  Player: { heart: ['Save', '#like'], order: ['Shuffle and repeat', '#shuffle,#repeat'], times: ['Song times', '#pos,#dur'], device: ['Devices', '#device'], lyrics: ['Lyrics', '#words'], sleep: ['Sleep timer', '#sleep'], vol: ['Volume', '#mute,#vol'], view: ['Now playing button', '#view'], mini: ['Mini player', '#mini'] },
+  'Now playing panel': { quality: ['Sound quality', '#quality'], names: ['Title under the cover', '#panel:not(.zen *) #big'], next: ['Up next', '#upnext'] },
+  Home: { hello: ['Greeting', '#page h1.hello'], recent: ['Jump back in', '#page .recent'], lists: ['Your playlists', '#page .lists'], repeat: ['On repeat this month', '#page .repeat'], artists: ['Your artists', '#page .artists'], fresh: ['New albums', '#page .fresh'] },
+}
+const PART = Object.assign({}, ...Object.values(PARTS))
+
 // ---- what a theme can hold. Imported themes are checked against this.
 const FONTS = { system: ['Standard', 'system-ui,sans-serif'], round: ['Rounded', '"Arial Rounded MT Bold","Segoe UI Variable Display",system-ui,sans-serif'], tech: ['Technical', 'Bahnschrift,"DIN Alternate",system-ui,sans-serif'], mono: ['Typewriter', '"Cascadia Mono",Consolas,monospace'], serif: ['Book', 'Georgia,"Times New Roman",serif'], comic: ['Comic', '"Comic Sans MS","Comic Neue",cursive'], old: ['Old computer', '"MS Sans Serif",Tahoma,Verdana,sans-serif'], own: ['My font file', 'KaikuOwn,system-ui,sans-serif'] }
 const names = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v[0]]))
 const SHAPE = {
   theme: { dark: 'Dark', light: 'Light', auto: 'Match system' }, accent: '#ff7a59', accent2: '#5ac8ff', base: '', panel: '', ink: '', dark: [65, 0, 100],
   back: { cover: 'Song cover', glow: 'Glow from the cover', image: 'My picture or video', plain: 'Plain color' }, backblur: [45, 0, 100], shade: [64, 0, 95], glow: [35, 0, 80],
-  layout: { side: 'In the sidebar', top: 'At the top' }, frame: { glass: 'Glass', flat: 'Flat', neon: 'Neon lines', bevel: 'Old windows' }, round: [100, 0, 150], blur: [18, 0, 40], solid: [0, 0, 100],
+  // `hide` belongs to the theme; `away` is what the person hid, and stays when the theme changes.
+  hide: new Set(Object.keys(PART)), away: new Set(Object.keys(PART)),
+  dock: { card: 'Floating', bar: 'Full width' }, sidewidth: [276, 200, 380], cards: [150, 110, 240],
+  layout: { side: 'In the sidebar', top: 'At the top' }, frame: { glass: 'Glass', flat: 'Flat', neon: 'Neon lines', bevel: 'Old windows', bare: 'None' }, round: [100, 0, 150], blur: [18, 0, 40], solid: [0, 0, 100],
   font: names(FONTS), caps: false, size: [100, 85, 130], compact: false,
   fx: { none: 'None', petals: 'Petals', hearts: 'Hearts', notes: 'Notes', stars: 'Stars', snow: 'Snow', bubbles: 'Bubbles', rain: 'Rain', code: 'Falling code', grid: 'Neon grid' }, fxcount: [40, 5, 120], fxspeed: [50, 10, 150], scan: false,
   hover: { none: 'None', lift: 'Lift', bounce: 'Bounce', glitch: 'Glitch', shine: 'Glow' }, turn: { fade: 'Fade', slide: 'Slide', zoom: 'Zoom', glitch: 'Glitch', none: 'None' }, spark: { none: 'None', stars: 'Stars', hearts: 'Hearts', notes: 'Notes', petals: 'Petals', bubbles: 'Bubbles' },
@@ -18,14 +31,15 @@ const SHAPE = {
   sounds: { off: 'Off', soft: 'Soft', neon: 'Neon', idol: 'Idol', retro: 'Retro' }, soundvol: [50, 0, 100],
   lite: false, css: '',
 }
-const first = v => Array.isArray(v) ? v[0] : typeof v === 'object' ? Object.keys(v)[0] : v
+const first = v => v instanceof Set ? [] : Array.isArray(v) ? v[0] : typeof v === 'object' ? Object.keys(v)[0] : v
 export const DEFAULTS = Object.fromEntries(Object.entries(SHAPE).map(([k, v]) => [k, first(v)]))
 /** Only known keys with allowed values get through. */
 export function clean(p) {
   const out = { ...DEFAULTS }
   for (const [k, rule] of Object.entries(SHAPE)) {
     const v = p?.[k]
-    if (Array.isArray(rule)) { if (Number.isFinite(v)) out[k] = Math.max(rule[1], Math.min(rule[2], Math.round(v))) }
+    if (rule instanceof Set) { if (Array.isArray(v)) out[k] = [...rule].filter(x => v.includes(x)) }
+    else if (Array.isArray(rule)) { if (Number.isFinite(v)) out[k] = Math.max(rule[1], Math.min(rule[2], Math.round(v))) }
     else if (typeof rule === 'object') { if (Object.hasOwn(rule, v)) out[k] = v }
     else if (typeof rule === 'boolean') { if (typeof v === 'boolean') out[k] = v }
     else if (k === 'css') { if (typeof v === 'string') out[k] = v.slice(0, 1e5) }
@@ -35,7 +49,10 @@ export function clean(p) {
 }
 
 const READY = {
-  Kaiku: {}, Glow: { back: 'glow', layout: 'top' }, Black: { back: 'plain', dark: 100, glow: 0 }, Midnight: { back: 'glow', dark: 82, glow: 22, accent: '#8ea2ff' }, Paper: { theme: 'light', back: 'glow', accent: '#d9542f', glow: 25 },
+  Kaiku: {},
+  Minimal: { back: 'plain', base: '#0c0c0e', panel: '#0c0c0e', ink: '#ededf0', accent: '#f4f4f5', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'stats', 'maker', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
+  'Minimal light': { theme: 'light', back: 'plain', base: '#fbfbfa', panel: '#fbfbfa', ink: '#18181b', accent: '#18181b', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'stats', 'maker', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
+  Glow: { back: 'glow', layout: 'top' }, Black: { back: 'plain', dark: 100, glow: 0 }, Midnight: { back: 'glow', dark: 82, glow: 22, accent: '#8ea2ff' }, Paper: { theme: 'light', back: 'glow', accent: '#d9542f', glow: 25 },
   Cyberpunk: { accent: '#fcee0a', accent2: '#00f0ff', base: '#12061f', panel: '#0b0614', ink: '#eafcff', dark: 45, back: 'cover', backblur: 25, shade: 78, frame: 'neon', round: 0, solid: 82, font: 'tech', caps: true, fx: 'grid', scan: true, hover: 'glitch', turn: 'glitch', spark: 'stars', sounds: 'neon' },
   'Idol stage': { accent: '#39c5bb', accent2: '#ff5fa8', base: '#0f2f38', ink: '#f2fffd', dark: 25, back: 'cover', backblur: 70, shade: 50, frame: 'glass', round: 140, font: 'round', fx: 'notes', fxcount: 26, hover: 'bounce', turn: 'zoom', spark: 'hearts', sticker: 'hop', sounds: 'idol' },
   'Old school': { theme: 'light', accent: '#000080', accent2: '#1084d0', base: '#008080', panel: '#c0c0c0', ink: '#000000', back: 'plain', dark: 0, frame: 'bevel', round: 0, blur: 0, solid: 100, font: 'old', turn: 'none', sounds: 'retro', layout: 'top' },
@@ -53,19 +70,26 @@ const store = (k, v) => kv('readwrite', s => s.put(v, k))
 
 export const prefs = clean({ ...JSON.parse(localStorage.prefs ?? '{}') })
 let files = {}, links = {}, before
-const sheet = new CSSStyleSheet()
-document.adoptedStyleSheets = [sheet]
+const sheet = new CSSStyleSheet(), hider = new CSSStyleSheet()
+document.adoptedStyleSheets = [hider, sheet]
+const hidden = () => new Set([...prefs.hide, ...prefs.away])
 const bright = c => { const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return r * .3 + g * .59 + b * .11 > 120 }
 
 export function look(change) {
   Object.assign(prefs, change)
   localStorage.prefs = JSON.stringify(prefs)
   const p = prefs, root = document.documentElement
-  for (const k of ['theme', 'back', 'layout', 'frame', 'hover', 'sticker']) root.dataset[k] = p[k]
+  const off = hidden()
+  // The mini window has its own small layout.
+  hider.replaceSync(`@media(min-width:761px){${[...off].map(k => PART[k][1] + '{display:none!important}').join('')}}`)
+  root.classList.toggle('noside', off.has('side'))
+  for (const k of ['theme', 'back', 'dock', 'frame', 'hover', 'sticker']) root.dataset[k] = p[k]
+  // Without a sidebar the links have to be somewhere.
+  root.dataset.layout = off.has('side') ? 'top' : p.layout
   for (const k of ['compact', 'lite', 'scan', 'caps']) root.classList.toggle(k, p[k])
   root.classList.toggle('pointer', !!links.cursor)
   const vars = {
-    accent: p.accent, accent2: p.accent2, dark: p.dark + '%', glowing: p.glow / 100, blur: p.blur + 'px', size: p.size / 100, on: bright(p.accent) ? '#1a0f0b' : '#fff', round: p.round / 100, shaded: p.shade / 100, font: FONTS[p.font][1], stickersize: p.stickersize + 'px',
+    accent: p.accent, accent2: p.accent2, dark: p.dark + '%', glowing: p.glow / 100, blur: p.blur + 'px', size: p.size / 100, on: bright(p.accent) ? '#1a0f0b' : '#fff', round: p.round / 100, shaded: p.shade / 100, font: FONTS[p.font][1], stickersize: p.stickersize + 'px', side: p.sidewidth + 'px', cards: p.cards + 'px',
     base: p.base, lift: p.base && `color-mix(in srgb,${p.base},#fff 7%)`, bg: p.base && `color-mix(in srgb,${p.base},#000 ${p.dark}%)`,
     glass: p.panel && `color-mix(in srgb,${p.panel} ${p.solid}%,#ffffff0d)`, deep: p.panel,
     text: p.ink, dim: p.ink && `color-mix(in srgb,${p.ink},transparent 24%)`, raise: p.ink && `color-mix(in srgb,${p.ink},transparent 90%)`, line: p.ink && `color-mix(in srgb,${p.ink},transparent 86%)`,
@@ -92,8 +116,8 @@ async function setFiles(next) {
 async function wear(p, f = {}) {
   before = { p: { ...prefs }, f: files }
   // Comfort settings are the person's, not the theme's.
-  const { size, compact, lite } = prefs
-  look({ ...clean(p), size, compact, lite })
+  const { size, compact, lite, away } = prefs
+  look({ ...clean(p), size, compact, lite, away })
   await setFiles(f); await store('files', f)
 }
 export const loadTheme = async () => { await setFiles(await read('files', {})); sound('start') }
@@ -138,10 +162,10 @@ async function bring(file) {
 }
 const mine = () => read('mine', {})
 async function keep(name) {
-  await store('mine', { ...await mine(), [name]: { p: { ...prefs }, f: files } })
+  await store('mine', { ...await mine(), [name]: { p: { ...prefs, hide: [...hidden()], away: [] }, f: files } })
   toast(`Saved “${name}”`); redraw()
 }
-export async function plainLook() { await wear({}); toast('Back to the standard look'); redraw() }
+export async function plainLook() { prefs.away = []; await wear({}); toast('Back to the standard look'); redraw() }
 addEventListener('keydown', e => { if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); act(plainLook)() } }, true)
 
 /** Smaller pictures load faster. Moving ones (GIF) are kept as they are. */
@@ -199,10 +223,10 @@ function tile(name, p, f, active, extra) {
   i.children[0].style.background = p.panel || (light ? '#fff' : '#ffffff24'); i.children[1].style.background = p.accent; i.children[2].style.background = p.accent2
   return extra ? h('.own', null, b, extra) : b
 }
-const same = p => { const c = clean(p); return Object.keys(DEFAULTS).every(k => ['size', 'compact', 'lite'].includes(k) || c[k] === prefs[k]) }
+const same = p => { const c = clean(p); return Object.keys(DEFAULTS).every(k => ['size', 'compact', 'lite', 'away'].includes(k) || String(c[k]) === String(prefs[k])) }
 export const gallery = () => h('.looks', null, Object.entries(READY).map(([n, p]) => tile(n, p, {}, same(p) && !Object.keys(files).length)))
 
-const TABS = { themes: 'Themes', colors: 'Colors', back: 'Background', shape: 'Shape and text', motion: 'Motion', sound: 'Sounds', code: 'Code' }
+const TABS = { themes: 'Themes', colors: 'Colors', back: 'Background', layout: 'Layout', shape: 'Shape and text', motion: 'Motion', sound: 'Sounds', code: 'Code' }
 let tab = 'themes'
 const BODY = {
   async themes() {
@@ -220,7 +244,10 @@ const BODY = {
     list('Theme', 'theme', 'Light or dark menus and lists'), slide('Darkness', 'dark'))],
   back: () => [group('back', 'Background', list('Behind everything', 'back'), file('image', ...PICTURES.image, 'Pictures, GIFs, and MP4 or WebM videos up to 60 MB. Videos play without sound'), ['cover', 'image'].includes(prefs.back) && !(prefs.back === 'image' && isVideo(files.image)) && slide('Blur', 'backblur'), ['cover', 'image'].includes(prefs.back) && slide('Dim', 'shade'), prefs.back === 'glow' && slide('Glow', 'glow')),
     group('sticker', 'Sticker', file('sticker', 'Sticker picture', PICTURES.sticker[1], 'A character or logo that stands above the player. A PNG or GIF without background looks best'), files.sticker && list('Movement', 'sticker'), files.sticker && slide('Height', 'stickersize', ' px'))],
-  shape: () => [group('shape', 'Shape', list('Home, DJ and stats', 'layout'), list('Panels', 'frame'), slide('Round corners', 'round'), slide('Solid panels', 'solid'), slide('Glass blur', 'blur', ' px')),
+  layout: () => [group('layout', 'Layout', list('Home, DJ and stats', 'layout'), list('Player', 'dock'), slide('Sidebar width', 'sidewidth', ' px'), slide('Cover size', 'cards', ' px')),
+    h('p.dim', null, 'Turn off what you don’t use. It stays off when you change themes.'),
+    ...Object.entries(PARTS).map(([title, parts]) => group('hide', title, h('.parts', null, Object.entries(parts).map(([k, [name]]) => opt(name, null, flip(!hidden().has(k), on => look(on ? { hide: prefs.hide.filter(x => x !== k), away: prefs.away.filter(x => x !== k) } : { away: [...prefs.away, k] })))))))],
+  shape: () => [group('shape', 'Shape', list('Panels', 'frame'), slide('Round corners', 'round'), slide('Solid panels', 'solid'), slide('Glass blur', 'blur', ' px')),
     group('text', 'Text', list('Font', 'font'), file('font', 'Font file', PICTURES.font[1]), check('Capital letters in titles', 'caps'), slide('Text size', 'size'), check('Compact lists', 'compact', 'Fits more tracks on screen')), group('pointer', 'Mouse', file('cursor', 'Mouse pointer', PICTURES.cursor[1]))],
   motion: () => [group('motion', 'Motion', list('Moving background', 'fx'), prefs.fx !== 'none' && prefs.fx !== 'grid' && slide('How many', 'fxcount', ''), prefs.fx !== 'none' && slide('Speed', 'fxspeed', ''), check('Old screen lines', 'scan'), list('Pointing at covers', 'hover'), list('Changing page', 'turn'), list('Clicking', 'spark'),
     check('Simple effects', 'lite', 'No blur or animation, for slow computers'))],

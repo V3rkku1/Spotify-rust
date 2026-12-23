@@ -2,10 +2,12 @@
 //! (only Soloist's, never other apps'), filtered, and played by Kaiku. Nothing is saved.
 #![cfg_attr(not(windows), allow(dead_code))] // Linux is only for development
 use serde::{Deserialize, Serialize};
-use std::{f64::consts::PI, sync::Mutex};
+use std::{collections::VecDeque, f64::consts::PI, sync::Mutex};
 
 const RATE: f64 = 48000.;
 const BANDS: [f64; 10] = [32., 64., 125., 250., 500., 1000., 2000., 4000., 8000., 16000.];
+/// How much each band adds to how loud typical music sounds.
+const WEIGHTS: [f64; 10] = [0.1, 0.5, 0.8, 0.9, 0.8, 0.7, 0.7, 0.5, 0.25, 0.06];
 /// Frames between filter updates: 10 ms.
 const BLOCK: usize = 480;
 /// Frames between the small steps of a moving slider.
@@ -66,11 +68,51 @@ struct Filter {
     gains: [f64; 10],
     bands: [Band; 10],
     level: f64,
+    limiter: Limiter,
+}
+
+/// Turns peaks down just before they arrive (5 ms), then lets go slowly, both sides together.
+struct Limiter {
+    /// Sound on its way through, with the gain each frame may have at most.
+    wait: VecDeque<[f64; 2]>,
+    lows: VecDeque<(usize, f64)>,
+    recent: VecDeque<f64>,
+    sum: f64,
+    gain: f64,
+    n: usize,
+}
+
+const LOOK: usize = 240;
+const CEILING: f64 = 0.98;
+
+impl Limiter {
+    fn new() -> Self {
+        Self { wait: VecDeque::from(vec![[0.; 2]; LOOK - 1]), lows: VecDeque::new(), recent: VecDeque::from(vec![1.; LOOK]), sum: LOOK as f64, gain: 1., n: 0 }
+    }
+    fn run(&mut self, frame: [f64; 2]) -> [f64; 2] {
+        self.wait.push_back(frame);
+        let most = (CEILING / frame[0].abs().max(frame[1].abs()).max(1e-9)).min(1.);
+        // The lowest gain needed by any waiting frame.
+        while self.lows.back().is_some_and(|l| l.1 >= most) {
+            self.lows.pop_back();
+        }
+        self.lows.push_back((self.n, most));
+        if self.lows[0].0 + LOOK <= self.n {
+            self.lows.pop_front();
+        }
+        self.n += 1;
+        self.gain = (self.gain + (1. - self.gain) / (0.15 * RATE)).min(self.lows[0].1);
+        // Averaging makes it a ramp that ends exactly where the peak is.
+        self.recent.push_back(self.gain);
+        self.sum += self.gain - self.recent.pop_front().unwrap();
+        let g = self.sum / LOOK as f64;
+        self.wait.pop_front().unwrap().map(|s| s * g)
+    }
 }
 
 impl Filter {
     fn new() -> Self {
-        let mut f = Self { gains: [0.; 10], bands: Default::default(), level: 1. };
+        let mut f = Self { gains: [0.; 10], bands: Default::default(), level: 1., limiter: Limiter::new() };
         f.tune();
         f
     }
@@ -81,10 +123,11 @@ impl Filter {
         }
     }
 
-    /// The level that keeps the loudest boosted frequency at full scale.
-    fn safe_level(&self) -> f64 {
-        let peak = (0..=120).map(|i| 20. * 1000f64.powf(i as f64 / 120.)).map(|f| self.bands.iter().map(|b| b.power(f)).product::<f64>()).fold(1., f64::max);
-        1. / peak.sqrt()
+    /// The level that makes music sound as loud as without the equalizer. Peaks are the limiter's job:
+    /// turning everything down far enough for them made each preset up to 7 dB quieter.
+    fn even_level(&self) -> f64 {
+        let power = BANDS.iter().zip(WEIGHTS).map(|(&f, w)| w * self.bands.iter().map(|b| b.power(f)).product::<f64>()).sum::<f64>();
+        (WEIGHTS.iter().sum::<f64>() / power).sqrt()
     }
 
     /// Filters stereo samples in place, gliding to new gains so that moving a slider doesn't click.
@@ -96,7 +139,7 @@ impl Filter {
             if moving {
                 self.gains = new;
                 self.tune();
-                self.level = self.safe_level();
+                self.level = self.even_level();
             }
             let steps = block.len().div_ceil(STEP * 2) as f64;
             for (n, part) in block.chunks_mut(STEP * 2).enumerate() {
@@ -107,9 +150,9 @@ impl Filter {
                 }
                 for (i, frame) in part.chunks_mut(2).enumerate() {
                     let level = from + (self.level - from) * (at + (i + 1) as f64 / frames / steps);
-                    for (side, s) in frame.iter_mut().enumerate() {
-                        let y = self.bands.iter_mut().fold(*s as f64, |x, b| b.run(side, x));
-                        *s = (y * level).clamp(-1., 1.) as f32;
+                    let wet: [f64; 2] = std::array::from_fn(|side| self.bands.iter_mut().fold(frame[side] as f64, |x, b| b.run(side, x)) * level);
+                    for (s, y) in frame.iter_mut().zip(self.limiter.run(wet)) {
+                        *s = y.clamp(-1., 1.) as f32;
                     }
                 }
             }
@@ -438,10 +481,10 @@ mod live {
 
             let near = |a: f64, b: f64| (a - b).abs() < 1.;
             assert!(near(before.0, -20.) && near(before.1, -20.), "the test tone itself");
-            assert!(near(with.0, -20.) && near(with.1, -32.), "1 kHz down 12 dB, 64 Hz untouched");
+            assert!(near(with.0 - with.1, 12.) && (with.0 + 20.).abs() < 2., "1 kHz down 12 dB, the rest about as loud");
             assert!(own.1 < -95., "the original is silent");
-            assert!(start < 0.25 && burst < 0.25, "no loud burst");
-            assert!(near(half.0, -26.), "the mixer slider still works");
+            assert!(start < 0.28 && burst < 0.28, "no loud burst");
+            assert!(near(half.0, with.0 - 6.), "the mixer slider still works");
             assert!(near(after.0, -20.) && near(after.1, -20.), "back to normal");
             assert!(!marker.exists());
         }
@@ -467,11 +510,36 @@ mod tests {
         assert!(change([0.; 10], 1000.).abs() < 0.01);
         let mut cut = [0.; 10];
         cut[5] = -12.;
-        assert!((change(cut, 1000.) + 12.).abs() < 0.2 && change(cut, 100.).abs() < 0.3);
-        // A boost becomes the reference: the rest goes down, so full-scale music can't distort.
+        assert!((change(cut, 100.) - change(cut, 1000.) - 12.).abs() < 0.3);
         let mut boost = [0.; 10];
         boost[1] = 6.;
-        assert!(change(boost, 64.).abs() < 0.2 && (change(boost, 4000.) + 6.).abs() < 0.3);
+        assert!((change(boost, 64.) - change(boost, 4000.) - 6.).abs() < 0.3);
+    }
+
+    #[test]
+    fn as_loud_with_as_without() {
+        // Ten tones as loud as in typical music, and Kaiku's presets.
+        let music: Vec<f32> = (0..96000).flat_map(|i| [(BANDS.iter().zip(WEIGHTS).map(|(f, w)| 0.12 * w.sqrt() * (2. * PI * f * i as f64 / RATE + f).sin()).sum::<f64>()) as f32; 2]).collect();
+        let power = |s: &[f32]| s[96000..].iter().map(|x| (*x as f64).powi(2)).sum::<f64>();
+        for gains in [[6., 5., 4., 2., 0., 0., 0., 0., 0., 0.], [0., 0., 0., 0., 0., 0., 2., 4., 5., 6.], [-4., -3., -1., 1., 3., 4., 4., 2., 0., -1.], [5., 4., 2., 0., -1., -1., 0., 2., 4., 5.], [-6., -2., 3., 4., 2., 0., 1., 2., 2., 1.]] {
+            let (mut f, mut s) = (Filter::new(), music.clone());
+            f.process(&mut s, &gains);
+            let db = 10. * (power(&s) / power(&music)).log10();
+            assert!(db.abs() < 0.8, "{gains:?}: {db:.1} dB");
+        }
+    }
+
+    #[test]
+    fn limiter_keeps_the_shape_of_loud_music() {
+        // A boosted full-scale tone must get quieter, not squared off.
+        let (mut f, mut s) = (Filter::new(), tone(64., 1.));
+        let mut gains = [0.; 10];
+        gains[1] = 12.;
+        f.process(&mut s, &gains);
+        let left: Vec<f64> = s[48000..].iter().step_by(2).map(|x| *x as f64).collect();
+        let peak = left.iter().fold(0f64, |a, x| a.max(x.abs()));
+        let rms = (left.iter().map(|x| x * x).sum::<f64>() / left.len() as f64).sqrt();
+        assert!(peak <= CEILING + 1e-6 && (peak / rms - 2f64.sqrt()).abs() < 0.03, "peak {peak}, rms {rms}");
     }
 
     #[test]

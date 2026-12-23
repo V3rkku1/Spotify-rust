@@ -259,7 +259,7 @@ function fake() {
     await at(0, 92000); await p.waitForSelector('.line.now >> text=morning'); assert.equal(await p.locator('.line.sung').count(), 3)
     await p.keyboard.press('f'); await p.waitForTimeout(1200); await shot(p, 'lyrics-full'); assert(await p.isVisible('.line.now') && await p.isVisible('#art img')); await p.keyboard.press('Escape')
     await p.click('.line >> text=Boats'); assert.equal((await last(p, 'position_ms'))[1].cmd.position_ms, 1000)
-    await at(2, 0); await p.waitForSelector('text=Plain words')
+    await at(2, 0); await p.waitForSelector('.guess .line >> text=Plain words'); await at(2, 60000); await p.waitForSelector('.guess .line.now >> text=Plain words')
     await p.click('#words'); await p.waitForSelector('.lyrics', { state: 'detached' })
   })
   await test('DJ: talks, turns the music down and back, changes sets, takes requests, lets go', async () => {
@@ -273,9 +273,28 @@ function fake() {
     await playing(set[0], 5000); await p.waitForTimeout(700); assert.equal((await sets()).length, n + 1)
     const end = await p.evaluate(i => entity(i).decorations.playback.duration_ms, +set.at(-1).match(/\d+$/)[0])
     await playing(set.at(-1), end - 700); await p.waitForFunction(k => spoken.length === k, 2); assert.equal((await sets()).length, n + 2)
-    await p.fill('.dj form input', '90s rock'); await p.click('text=Ask >> nth=-1'); await p.waitForFunction(k => spoken.length === k, 3)
+    await p.fill('.dj form input', '90s rock'); await p.click('.dj form button'); await p.waitForFunction(k => spoken.length === k, 3)
     assert(await last(p, 'genre%3A%22rock%22%20year%3A1990-1999'))
     const asked = (await sets()).at(-1); await playing(asked[0], 1000); await p.waitForTimeout(700); await playing('x1000', 1000); await p.waitForSelector('text=Start the DJ')
+  })
+  await test('DJ: finds artists with typos, songs, own playlists, styles', async () => {
+    const plays = () => p.evaluate(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/play') && c[1].body).map(c => c[1].body)), who = u => p.evaluate(u => u.map(x => [entity(+x.match(/\d+$/)[0])].map(e => [e.decorations.identity.name, e.decorations.creators[0].entity.decorations.identity.name])[0]), u)
+    const ask = async t => { const n = (await plays()).length; await p.fill('.dj form input', t); await p.click('.dj form button'); await p.waitForFunction(n => calls.filter(c => c[1]?.path?.startsWith('/me/player/play') && c[1].body).length > n, n); return (await plays()).at(-1) }
+    assert((await who((await ask('Play some glas tram songs please')).uris)).every(x => x[1] === 'Glass Tram'))
+    assert.deepEqual((await who((await ask('second winter by Glass Tram')).uris))[0], ['Second Winter', 'Glass Tram'])
+    assert.equal((await ask('kitchen loud')).context_uri, 'spotify:playlist:p1'); await p.waitForSelector('text=Or did you mean'); await shot(p, 'dj-ask')
+    const n = (await plays()).length; await p.click('.dj .bar:has-text("Or did you mean") button'); await p.waitForFunction(n => calls.filter(c => c[1]?.path?.startsWith('/me/player/play') && c[1].body).length > n, n)
+    assert.deepEqual(await p.evaluate(async () => { const { ask, style, alike } = await import('./find.js'); return [ask('Hey DJ, can you play Bohemian Rhapsody - Queen'), ask('Soita Haloo Helsinki!'), style('90s rock').filter, style('calm rock').filter, style('the 1975').mood, alike('the weeknd', 'the weekend') > .85, ask('music')] }), ['bohemian rhapsody by queen', 'haloo helsinki', 'genre:"rock" year:1990-1999', '', false, true, 'music'])
+    await p.click('text=Stop the DJ')
+  })
+  await test('hide parts: stays through themes, whole sidebar, minimal look', async () => {
+    await go(p, '#/theme/layout', 'text=Sidebar width'); const sw = (g, t) => `section:has(h2:text-is("${g}")) .opt:has-text("${t}") input`
+    await p.uncheck(sw('Sidebar', 'DJ')); assert(await p.isHidden('#places .to-orb')); await shot(p, 'layout')
+    await go(p, '#/theme/themes', '.looks'); await p.click('.looks >> text=Cyberpunk'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Cyberpunk'); assert(await p.isHidden('#places .to-orb')); assert(await p.isVisible('#places .to-stats'))
+    await p.click('.looks button >> text=/^Minimal$/'); await p.waitForFunction(() => document.documentElement.dataset.frame === 'bare'); assert(await p.isHidden('#places .to-stats')); await go(p, '#/home', '.card'); await p.waitForTimeout(shots ? 700 : 0); await shot(p, 'home-minimal'); assert.notEqual(await p.evaluate(() => getComputedStyle(document.querySelector('#play')).backgroundColor), 'rgba(0, 0, 0, 0)'); assert(await p.evaluate(() => [...document.querySelectorAll('#places a')].every(a => a.offsetHeight < 60)))
+    await go(p, '#/theme/layout', 'text=Sidebar width'); await p.uncheck(sw('Sidebar', 'Whole sidebar')); assert(await p.isHidden('#side')); assert(await p.isVisible('nav > a >> text=Home')); assert(await p.evaluate(() => document.querySelector('#page').offsetWidth > 700)); await p.check(sw('Sidebar', 'Whole sidebar')); assert(await p.isVisible('#side'))
+    await go(p, '#/theme/themes', '.looks'); await p.click('.looks >> text=Minimal light'); await p.waitForTimeout(100); await go(p, '#/home', '.card'); await p.waitForTimeout(shots ? 700 : 0); await shot(p, 'home-minlight')
+    await p.keyboard.press('Control+Shift+R'); await p.waitForFunction(() => document.documentElement.dataset.frame === 'glass'); assert(await p.isVisible('#places .to-orb'))
   })
   const q = await open('?out')
   await test('setup: every step, errors, pairing', async () => {

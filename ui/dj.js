@@ -1,10 +1,11 @@
 // Kaiku's own DJ. Spotify's has no public API, and its terms keep its data out of AI models,
 // so sets come from your listening by simple rules, spoken by a voice built into Windows.
 import { $, h, icon, get, act, norm, toast } from './core.js'
+import { djFind } from './find.js'
 import { S, play, pause, position, volume } from './player.js'
 
 const SIZE = 5
-export const dj = { on: false, line: '', set: [], title: '' }
+export const dj = { on: false, line: '', set: [], title: '', others: [] }
 const played = new Set()
 let order = [], busy = false, seen = false, last = false, run = 0, voices = [], name = ''
 const any = a => a[Math.floor(Math.random() * a.length)]
@@ -49,14 +50,6 @@ const IDEAS = {
   },
 }
 
-const GENRES = ['pop', 'rock', 'hip hop', 'rap', 'electronic', 'metal', 'indie', 'r&b', 'jazz', 'classical', 'folk', 'punk', 'soul', 'house', 'techno', 'ambient', 'country', 'latin', 'k-pop', 'reggae', 'blues', 'disco', 'funk']
-/** "90s rock" becomes a genre and a year range; anything else is searched as written. */
-export function wish(text) {
-  const t = text.toLowerCase(), decade = t.match(/\b(?:(19|20)?(\d)0)['’]?s\b/), genre = GENRES.filter(g => new RegExp(`(^|\\W)${g}($|\\W)`).test(t)).sort((a, b) => b.length - a.length)[0]
-  const from = decade && +((decade[1] ?? (decade[2] < 3 ? '20' : '19')) + decade[2] + '0')
-  return genre || from ? [genre && `genre:"${genre}"`, from && `year:${from}-${from + 9}`].filter(Boolean).join(' ') : text
-}
-
 /** Talks over the start of the song, with the music turned down. */
 function say(text) {
   dj.line = text; changed()
@@ -98,10 +91,10 @@ async function next(made) {
     const s = await (made ?? idea())
     if (mine !== run) return
     const first = !dj.on
-    await play({ uris: s.set.map(t => t.uri), shuffle: false })
+    await play(s.context ? { context: s.context, shuffle: s.shuffle } : { uris: s.set.map(t => t.uri), shuffle: false })
     if (mine !== run) return
     s.set.forEach(t => played.add(t.uri))
-    Object.assign(dj, { on: true, set: s.set.map(norm), title: s.title })
+    Object.assign(dj, { on: true, set: s.set.map(norm), title: s.title, others: s.others ?? [] })
     seen = last = false
     const hour = new Date().getHours()
     say((first ? `${hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Hey' : 'Good evening'}${name ? `, ${name}` : ''}. ` : '') + s.line)
@@ -109,13 +102,14 @@ async function next(made) {
 }
 export const start = () => next()
 export function stop() { run++; dj.on = false; dj.line = ''; window.speechSynthesis?.cancel(); changed() }
+/** Plays what was asked for, best match first, and offers the runners-up. A playlist or album goes on until it ends. */
 export async function request(text) {
-  const q = wish(text), tracks = (await Promise.all([0, 10].map(o => find(q, o)))).flat(), set = pickSet(tracks)
-  if (!set.length) throw new Error(`The DJ found nothing for “${text}”.`)
-  await next({ title: text, set, line: any([`You asked for ${text}. Here's ${by(set[0])}.`, `${text}, coming up.`]) })
+  const { found, others } = await djFind(text)
+  if (!found) throw new Error(`Spotify has nothing for “${text}”. Try an artist, a song, or a style like “90s rock”.`)
+  const go = async (f, rest) => next({ ...await f.load(), others: rest.map(o => ({ label: o.label, go: () => go(o, [f, ...rest.filter(x => x !== o)]) })) })
+  await go(found, others)
 }
 
-// Spotify may play another release of the same song, with its own address.
 const same = t => S.item && (t.uri === S.item.uri || t.name === S.item.name && by(t) === by(S.item))
 const advance = () => next().catch(e => { stop(); toast(e?.message ?? String(e)) })
 setInterval(() => {
@@ -133,7 +127,7 @@ export function djPage() {
   const other = h('button.quiet', { onclick: act(() => next()) }, icon('shuffle'), 'Change it up')
   const ask = h('input', { placeholder: 'Ask for something: 90s rock, calm piano, an artist…', ariaLabel: 'Request', required: true, maxLength: 80 })
   const voice = h('select', { ariaLabel: 'DJ voice', onchange: () => { localStorage.djVoice = voice.value; if (voice.value === 'off') window.speechSynthesis?.cancel() } })
-  const list = h('div')
+  const list = h('div'), more = h('.bar')
   const draw = () => {
     if (orb.dataset.shown && !orb.isConnected) return ['dj', 'playing'].forEach(e => removeEventListener(e, draw))
     orb.classList.toggle('live', dj.on && S.playing)
@@ -142,12 +136,15 @@ export function djPage() {
     main.textContent = dj.on ? 'Stop the DJ' : 'Start the DJ'
     other.hidden = !dj.on
     list.replaceChildren(...dj.on ? dj.set.map(t => h(same(t) ? 'span.chip.on' : 'span.chip', null, `${t.name} · ${by(t)}`)) : [])
+    list.className = 'songs'
+    more.hidden = !dj.on || !dj.others.length
+    more.replaceChildren(h('span.dim', null, 'Or did you mean'), ...dj.others.map(o => h('button.chip', { onclick: act(o.go) }, o.label)))
     voice.replaceChildren(...[['', 'Default voice'], ...voices.map(v => [v.name, v.name]), ['off', 'No voice, text only']].map(([value, t]) => h('option', { value, selected: value === (localStorage.djVoice ?? '') }, t)))
   }
   draw()
   addEventListener('dj', draw); addEventListener('playing', draw)
   queueMicrotask(() => { orb.dataset.shown = 1 })
   return [h('.dj', null, orb, h('h1', null, 'DJ'), title, text, h('.bar', null, main, other),
-    h('form.bar', { onsubmit: act(async e => { e.preventDefault(); await request(ask.value.trim()); ask.value = '' }) }, ask, h('button.quiet', null, 'Ask')), h('.bar', { ariaLabel: 'Ideas' }, ['80s pop', '90s rock', 'Calm piano', 'Hip hop', 'House', 'Jazz'].map(t => h('button.chip', { type: 'button', onclick: act(() => request(t)) }, t))),
+    h('form.bar', { onsubmit: act(async e => { e.preventDefault(); await request(ask.value.trim()); ask.value = '' }) }, ask, h('button.quiet', null, 'Ask')), more, h('.bar', { ariaLabel: 'Ideas' }, ['90s rock', 'Calm piano', 'Workout', 'Rainy day', 'Party', 'Jazz'].map(t => h('button.chip', { type: 'button', onclick: act(() => request(t)) }, t))),
     list, h('label', null, 'Voice ', voice))]
 }
