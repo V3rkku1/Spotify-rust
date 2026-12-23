@@ -48,7 +48,7 @@ jobs:
         name: Put the setup file in a draft release
         run: |
           # The sound test runs alongside. Nothing is offered until it passes.
-          sound() { gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" -q '.jobs[]|select(.name=="sound").conclusion // "running"' | tr -d '\r'; }
+          sound() { gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" -q '.jobs[]|select(.name=="sound")|.conclusion // "running"' | tr -d '\r'; }
           for i in $(seq 60); do r=$(sound); [ "$r" = running ] || break; sleep 10; done
           [ "$r" = success ] || { echo "::error::The sound test: $r"; exit 1; }
           v=$(jq -r .version src-tauri/tauri.conf.json | tr -d '\r'); tag=v$v
