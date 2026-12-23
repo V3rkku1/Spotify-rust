@@ -11,7 +11,10 @@ A desktop music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 - **Playlists**: create, edit, cover image, reorder by dragging, add, remove, delete, filter
 - **Search** every type, browse by genre, or paste a Spotify link
 - **Stats**: top artists and tracks for 4 weeks, 6 months or a year, saved as a playlist in one click; recent plays
-- Sleep timer, always-on-top mini player, media keys, keyboard shortcuts, dark and light themes, accent color
+- **Customize**: ready-made looks down to pure black, darkness, cover glow, glass blur, text size, compact lists, accent color, simple effects for slow computers
+- **Equalizer** (Windows): 10 bands and presets, through the free [Equalizer APO](https://sourceforge.net/projects/equalizerapo/). It changes all sound on the computer while Kaiku is open
+- Sidebars that shrink or hide, full-screen player, tray icon that keeps music playing (Windows and macOS)
+- Sleep timer, always-on-top mini player, media keys, keyboard shortcuts
 - Updates itself: a button appears when a new version is out
 
 ## Setup (once)
@@ -23,7 +26,7 @@ Soloist runs on Windows x64, Apple Silicon Macs and Linux. Each build stops work
 
 ## What Spotify doesn't let other apps do
 
-Lyrics, downloads, Discover Weekly and other made-for-you mixes, radio, DJ, Jam, friend activity, music videos, crossfade and equalizer have no public API.
+Lyrics, downloads, Discover Weekly and other made-for-you mixes, radio, DJ, Jam, friend activity, music videos and crossfade have no public API.
 
 Removing a track from a playlist removes every copy of it in that playlist; the API has no per-position removal.
 

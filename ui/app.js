@@ -109,7 +109,12 @@ function pager(box, first, read, render) {
       next = r.next
       const nodes = await render(r.items.filter(Boolean), n)
       n += r.items.length
-      box.append(...nodes)
+      // Off-screen groups of rows are skipped entirely. Tracking each row alone was slow in long lists.
+      if (nodes[0]?.matches('.track')) {
+        const group = h('.group', null, nodes)
+        group.style.containIntrinsicHeight = `auto ${nodes.length * 54}px`
+        box.append(group)
+      } else box.append(...nodes)
       if (!n) box.replaceWith(empty('Nothing here yet.'))
     } catch (e) {
       const retry = h('button.quiet', { onclick: () => { end.replaceChildren(wait()); watch.observe(end) } }, 'Try again')
@@ -139,6 +144,7 @@ function filter(list) {
     const q = e.target.value.toLowerCase()
     if (q) await list.all()
     if (q !== e.target.value.toLowerCase()) return
+    list.classList.toggle('filtering', !!q)
     list.querySelectorAll('.track, .card').forEach(r => { r.hidden = !r.textContent.toLowerCase().includes(q) })
   }) })
 }
@@ -390,8 +396,7 @@ async function settings() {
   const state = () => !s.soloist ? 'Not set up' : engine.state !== 'running' ? engine.message || 'Stopped' : engine.paired ? 'Ready' : 'Waiting to be paired: do step 4'
   const say = h('p.say', { role: 'status' }, state())
   const update = () => say.isConnected ? say.textContent = state() : removeEventListener('playing', update)
-  const theme = h('select', { onchange: () => look({ theme: theme.value }) }, Object.entries({ auto: 'Match system', dark: 'Dark', light: 'Light' }).map(([value, t]) => h('option', { value, selected: value === prefs.theme }, t)))
-  const color = h('input', { type: 'color', value: prefs.accent, oninput: () => look({ accent: color.value }) })
+  const keep = h('input', { type: 'checkbox', checked: s.tray, onchange: act(() => invoke('set_tray', { on: keep.checked })) })
   dialog('Settings', h('h3', null, 'Play on this computer'), say,
     h('details', { open: !engine.paired }, h('summary', null, 'Player setup'), h('p.dim', null, 'Sound comes from Soloist, Spotify’s own background player. Kaiku can’t include it, so you download it once. Each build works for 90 days.'), h('ol', null,
       h('li', null, 'Download ', ext('https://developer.spotify.com/personal/documentation/soloist/reference/downloads-and-updates', 'Soloist for your system'), ' and extract it.'),
@@ -400,22 +405,76 @@ async function settings() {
       h('li', null, 'Open Spotify on your phone, on the same Wi-Fi, and pick “Kaiku” in its device list. After that, the phone isn’t needed.'))),
     s.soloist && h('.bar', null, h('button.quiet', { onclick: act(async () => { await startEngine(); toast('Player restarted') }) }, 'Restart player')),
     h('label', null, 'Volume levelling', level), h('label.check', null, only, 'Exclusive audio output (other apps go silent)'),
-    h('h3', null, 'Appearance'), h('label', null, 'Theme', theme), h('label.check', null, color, 'Accent color'),
-    h('h3', null, 'Keyboard'), h('p.dim', null, 'Space play/pause · Ctrl+←/→ skip · Shift+←/→ seek 10 s · Ctrl+↑/↓ volume · M mute · L save · Ctrl+K search'),
+    s.os !== 'linux' && h('label.check', null, keep, 'Keep playing in the tray when the window closes'),
+    h('h3', null, 'Keyboard'), h('p.dim', null, 'Space play/pause · Ctrl+←/→ skip · Shift+←/→ seek 10 s · Ctrl+↑/↓ volume · M mute · L save · F full screen · Ctrl+B shrink library · Ctrl+K search'),
     h('h3', null, 'Account'), h('p.dim', null, me.display_name ?? ''), h('p.dim', null, 'Music, artwork and metadata provided by Spotify. Kaiku is not made or endorsed by Spotify.'),
     h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Done'), h('button.quiet', { onclick: act(() => lookForUpdate(true)) }, 'Check for updates'), h('button.quiet', { onclick: act(async () => { await invoke('logout'); forget(); setSignedIn(false); $('#dlg').close(); signIn(s.client_id) }) }, 'Sign out')))
   addEventListener('playing', update)
 }
 addEventListener('settings', act(settings))
 
-const prefs = { theme: 'dark', accent: '#ff7a59', ...JSON.parse(localStorage.prefs ?? '{}') }
+// ---- customize
+const DEFAULTS = { theme: 'dark', accent: '#ff7a59', dark: 65, glow: 35, blur: 18, size: 100, compact: false, lite: false }
+const LOOKS = {
+  Standard: {}, Black: { dark: 100, glow: 0 }, Midnight: { dark: 82, glow: 22, accent: '#8ea2ff' }, Ember: { dark: 78, glow: 45, accent: '#ff9d4d' },
+  Lagoon: { dark: 72, glow: 45, accent: '#4fd6c8' }, Orchid: { dark: 75, glow: 50, accent: '#e58bff' }, Paper: { theme: 'light', accent: '#d9542f', glow: 25 },
+}
+const prefs = { ...DEFAULTS, ...JSON.parse(localStorage.prefs ?? '{}') }
 function look(change) {
   Object.assign(prefs, change)
   localStorage.prefs = JSON.stringify(prefs)
-  document.documentElement.dataset.theme = prefs.theme
-  document.documentElement.style.setProperty('--accent', prefs.accent)
+  const root = document.documentElement
+  root.dataset.theme = prefs.theme
+  root.classList.toggle('compact', prefs.compact)
+  root.classList.toggle('lite', prefs.lite)
   const [r, g, b] = [1, 3, 5].map(i => parseInt(prefs.accent.slice(i, i + 2), 16))
-  document.documentElement.style.setProperty('--on', r * .3 + g * .59 + b * .11 > 120 ? '#1a0f0b' : '#fff')
+  for (const [k, v] of Object.entries({ accent: prefs.accent, dark: prefs.dark + '%', glowing: prefs.glow / 100, blur: prefs.blur + 'px', size: prefs.size / 100, on: r * .3 + g * .59 + b * .11 > 120 ? '#1a0f0b' : '#fff' })) root.style.setProperty('--' + k, v)
+}
+function slide(label, value, min, max, unit, set) {
+  const out = h('output', null, value + unit)
+  const r = h('input', { type: 'range', min, max, value, oninput: () => { out.textContent = r.value + unit; paint(); set(+r.value) } })
+  const paint = () => r.style.setProperty('--fill', (r.value - min) / (max - min) * 100 + '%')
+  paint()
+  return h('label.slide', null, label, r, out)
+}
+function customize() {
+  const theme = h('select', { onchange: () => look({ theme: theme.value }) }, Object.entries({ dark: 'Dark', light: 'Light', auto: 'Match system' }).map(([value, t]) => h('option', { value, selected: value === prefs.theme }, t)))
+  const color = h('input', { type: 'color', value: prefs.accent, oninput: () => look({ accent: color.value }) })
+  const check = (key, text) => { const c = h('input', { type: 'checkbox', checked: prefs[key], onchange: () => look({ [key]: c.checked }) }); return h('label.check', null, c, text) }
+  dialog('Customize', h('.bar', null, Object.entries(LOOKS).map(([name, l]) => h('button.chip', { onclick: () => { const { size, compact, lite } = prefs; look({ ...DEFAULTS, size, compact, lite, ...l }); customize() } }, name))),
+    h('label', null, 'Theme', theme), h('label.check', null, color, 'Accent color'),
+    slide('Darkness', prefs.dark, 0, 100, '%', dark => look({ dark })), slide('Cover glow', prefs.glow, 0, 80, '%', glow => look({ glow })),
+    slide('Glass blur', prefs.blur, 0, 40, ' px', blur => look({ blur })), slide('Text size', prefs.size, 85, 130, '%', size => look({ size })),
+    check('compact', 'Compact lists'), check('lite', 'Simple effects: no blur or animation, for slow computers'),
+    h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Done')))
+}
+
+// ---- equalizer
+const HZ = ['32', '64', '125', '250', '500', '1k', '2k', '4k', '8k', '16k']
+const CURVES = {
+  Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 'More bass': [6, 5, 4, 2, 0, 0, 0, 0, 0, 0], 'More treble': [0, 0, 0, 0, 0, 0, 2, 4, 5, 6], 'Clear voice': [-4, -3, -1, 1, 3, 4, 4, 2, 0, -1],
+  Lively: [5, 4, 2, 0, -1, -1, 0, 2, 4, 5], Warm: [3, 3, 3, 2, 1, 0, -1, -2, -3, -3], 'Small speakers': [-6, -2, 3, 4, 2, 0, 1, 2, 2, 1], 'Late night': [-5, -4, -2, 0, 1, 2, 1, 0, -2, -3],
+}
+async function equalizer() {
+  const s = await invoke('status')
+  if (!s.eq_ready) {
+    return dialog('Equalizer', s.os === 'windows'
+      ? [h('p', null, 'Kaiku’s equalizer works through Equalizer APO, a free program. Install it once, tick your speakers or headphones when it asks, and restart the computer.'),
+        h('.bar', null, h('button.solid', { onclick: act(() => invoke('open_spotify', { url: 'https://sourceforge.net/projects/equalizerapo/' })) }, 'Get Equalizer APO'), h('button.quiet', { onclick: act(equalizer) }, 'Check again'))]
+      : [h('p', null, 'The equalizer only works on Windows. Spotify’s player sends sound straight to the system, and there’s no equalizer Kaiku can control here.'), h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'OK'))])
+  }
+  let eq = s.eq, timer
+  const save = () => { clearTimeout(timer); timer = setTimeout(act(() => invoke('set_eq', { eq })), 150) }
+  const on = h('input', { type: 'checkbox', checked: eq.on, onchange: () => { eq = { ...eq, on: on.checked }; save() } })
+  const sign = g => (g > 0 ? '+' : '') + g
+  const bands = HZ.map((hz, i) => {
+    const out = h('output', null, sign(eq.gains[i]))
+    const r = h('input', { type: 'range', min: -12, max: 12, step: 1, value: eq.gains[i], ariaLabel: `${hz} Hz`, oninput: () => { eq.gains[i] = +r.value; out.textContent = sign(+r.value); on.checked = eq.on = true; save() } })
+    return { el: h('label', null, out, r, hz), set: g => { r.value = g; out.textContent = sign(g) } }
+  })
+  dialog('Equalizer', h('label.check', null, on, 'On'), h('.bar', null, Object.entries(CURVES).map(([name, c]) => h('button.chip', { onclick: () => { eq = { on: true, gains: [...c] }; on.checked = true; bands.forEach((b, i) => b.set(c[i])); save() } }, name))),
+    h('div', { id: 'bands' }, bands.map(b => b.el)), h('p.dim', null, 'Changes all sound on this computer while Kaiku is open, not only music. It has no effect with exclusive audio output, or when another device is playing.'),
+    h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Done')))
 }
 
 // ---- library sidebar
@@ -478,7 +537,7 @@ $('#q').oninput = () => {
     now[1] === 'search' ? (history.replaceState(null, '', to), route()) : location.hash = to
   }, 450)
 }
-for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', act(settings)], ['#add', 'add', () => editPlaylist()], ['#min', 'min', () => win.minimize()], ['#max', 'max', () => win.toggleMaximize()], ['#close', 'close', () => win.close()]]) { $(id).append(icon(name)); $(id).onclick = fn }
+for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', act(settings)], ['#equalizer', 'eq', act(equalizer)], ['#customize', 'brush', customize], ['#fold', 'rail', () => fold(!document.body.classList.contains('rail'))], ['#hide', 'close', () => panel(true)], ['#zen', 'full', act(() => zen())], ['#add', 'add', () => editPlaylist()], ['#min', 'min', () => win.minimize()], ['#max', 'max', () => win.toggleMaximize()], ['#close', 'close', () => win.close()]]) { $(id).append(icon(name)); $(id).onclick = fn }
 
 addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey
@@ -486,7 +545,7 @@ addEventListener('keydown', e => {
   if ($('#dlg').open || e.target.closest('input, textarea, select, [popover]')) return
   if (e.key === ' ' && e.target.closest('button, a, summary')) return
   const key = (ctrl ? 'C' : '') + (e.shiftKey ? 'S' : '') + (e.key.length === 1 ? e.key.toLowerCase() : e.key)
-  const fn = { ' ': toggle, CArrowRight: () => skip('next'), CArrowLeft: () => skip('prev'), SArrowRight: () => seek(position() + 1e4), SArrowLeft: () => seek(position() - 1e4), CArrowUp: () => volume(S.volume + 5), CArrowDown: () => volume(S.volume - 5), m: mute, l: like }[key]
+  const fn = { ' ': toggle, CArrowRight: () => skip('next'), CArrowLeft: () => skip('prev'), SArrowRight: () => seek(position() + 1e4), SArrowLeft: () => seek(position() - 1e4), CArrowUp: () => volume(S.volume + 5), CArrowDown: () => volume(S.volume - 5), f: () => zen(), Cb: () => fold(!document.body.classList.contains('rail')), Escape: () => zen(false), m: mute, l: like }[key]
   if (fn) { e.preventDefault(); act(fn)() }
 })
 
@@ -501,6 +560,13 @@ async function begin() {
 addEventListener('contextmenu', e => { if (!e.target.closest('input, textarea')) e.preventDefault() })
 addEventListener('keydown', e => { if (e.key === 'F5' || (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') e.preventDefault() })
 document.documentElement.classList.toggle('mac', navigator.platform.startsWith('Mac'))
+async function zen(on = !document.body.classList.contains('zen')) {
+  if (on === document.body.classList.contains('zen')) return
+  document.body.classList.toggle('zen', on)
+  await win.setFullscreen(on)
+}
+const fold = on => { document.body.classList.toggle('rail', on); $('#fold').ariaLabel = on ? 'Expand library' : 'Shrink library'; localStorage.rail = on ? 1 : '' }
+fold(!!localStorage.rail)
 const panel = off => { document.body.classList.toggle('solo', off); $('#view').classList.toggle('on', !off); localStorage.solo = off ? 1 : '' }
 panel(!!localStorage.solo)
 $('#view').onclick = () => panel(!document.body.classList.contains('solo'))

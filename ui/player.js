@@ -210,7 +210,7 @@ function tick() {
   fill($('#seek')); fill($('#vol'))
   $('#pos').textContent = time(position())
 }
-setInterval(tick, 500)
+setInterval(() => { if (!document.hidden && S.playing) tick() }, 500)
 addEventListener('playing', draw)
 
 put('#prev', 'prev', true); put('#next', 'next', true); put('#sleep', 'moon'); put('#mini', 'mini'); put('#view', 'panel')
@@ -227,6 +227,7 @@ $('#mini').onclick = act(() => invoke('mini', { on: innerWidth > 760 }))
 $('#vol').oninput = () => fill($('#vol'))
 $('#seek').oninput = () => { dragging = true; fill($('#seek')); $('#pos').textContent = time(+$('#seek').value) }
 $('#seek').onchange = act(async () => { dragging = false; await seek(+$('#seek').value) })
+$('#vol').onwheel = act(e => { e.preventDefault(); return volume(S.volume - Math.sign(e.deltaY) * 4) })
 $('#vol').onchange = act(() => volume(+$('#vol').value))
 listen('media', ({ payload: k }) => act(() => k === 'MediaPlayPause' ? toggle() : skip(k === 'MediaTrackNext' ? 'next' : 'prev'))())
 draw()

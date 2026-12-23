@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod eq;
 mod soloist;
 mod spotify;
 
@@ -32,7 +33,7 @@ impl Config {
 async fn status(sp: State<'_, Spotify>, cfg: State<'_, Config>) -> Result<Value, ()> {
     let (client_id, logged_in) = sp.status().await;
     let s = cfg.get();
-    Ok(json!({"client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "normalization": s.normalization, "exclusive": s.exclusive}))
+    Ok(json!({"client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "normalization": s.normalization, "exclusive": s.exclusive, "tray": s.tray, "eq": s.eq, "eq_ready": eq::folder().is_some(), "os": std::env::consts::OS}))
 }
 
 #[tauri::command]
@@ -86,9 +87,66 @@ async fn player_options(p: State<'_, Soloist>, cfg: State<'_, Config>, normaliza
 }
 
 #[tauri::command]
+fn set_tray(cfg: State<'_, Config>, on: bool) -> Result<(), String> {
+    cfg.set(Settings { tray: on, ..cfg.get() })
+}
+
+#[tauri::command(async)]
+fn set_eq(cfg: State<'_, Config>, eq: eq::Eq) -> Result<(), String> {
+    let dir = eq::folder().ok_or("Install Equalizer APO first.")?;
+    eq::apply(&dir, &eq).map_err(|e| format!("Can't change Equalizer APO's settings in {}: {e}", dir.display()))?;
+    cfg.set(Settings { eq, ..cfg.get() })
+}
+
+/// The equalizer filters every app, so it's only active while Kaiku runs.
+fn eq_active(cfg: &Config, active: bool) {
+    let eq = cfg.get().eq;
+    if eq.on && let Some(dir) = eq::folder() {
+        let _ = eq::apply(&dir, &eq::Eq { on: active, ..eq });
+    }
+}
+
+fn show(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show().and_then(|_| w.unminimize()).and_then(|_| w.set_focus());
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::{menu::MenuBuilder, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
+    let menu = MenuBuilder::new(app)
+        .text("show", "Open Kaiku")
+        .separator()
+        .text("MediaPlayPause", "Play or pause")
+        .text("MediaTrackNext", "Next")
+        .text("MediaTrackPrevious", "Previous")
+        .separator()
+        .text("quit", "Quit")
+        .build()?;
+    TrayIconBuilder::new()
+        .icon(app.default_window_icon().expect("bundled icon").clone())
+        .tooltip("Kaiku")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id().as_ref() {
+            "show" => show(app),
+            "quit" => app.exit(0),
+            key => drop(app.emit("media", key)),
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                show(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+#[tauri::command]
 fn open_spotify(app: AppHandle, url: String) -> Result<(), String> {
-    if !["https://open.spotify.com/", "https://developer.spotify.com/"].iter().any(|h| url.starts_with(h)) {
-        return Err("Not a Spotify link.".into());
+    if !["https://open.spotify.com/", "https://developer.spotify.com/", "https://sourceforge.net/projects/equalizerapo/"].iter().any(|h| url.starts_with(h)) {
+        return Err("That link isn't allowed.".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
@@ -124,9 +182,7 @@ async fn update_install(app: AppHandle, p: State<'_, Soloist>, cfg: State<'_, Co
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize().and_then(|_| w.set_focus());
-            }
+            show(app);
         }))
         .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -145,7 +201,11 @@ fn main() {
             std::fs::create_dir_all(&dir)?;
             let file = dir.join("settings.json");
             let now = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-            app.manage(Config { file, now: Mutex::new(now) });
+            let cfg = Config { file, now: Mutex::new(now) };
+            eq_active(&cfg, true);
+            app.manage(cfg);
+            #[cfg(not(target_os = "linux"))]
+            tray(app)?;
             app.manage(Spotify::new(&dir));
             let h = app.handle().clone();
             app.manage(Soloist::new(dir.join("soloist"), Arc::new(move |v| drop(h.emit("player", v)))));
@@ -157,14 +217,27 @@ fn main() {
             }
             Ok(())
         })
+        .on_window_event(|win, e| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = e
+                && cfg!(not(target_os = "linux"))
+                && win.state::<Config>().get().tray
+            {
+                api.prevent_close();
+                let _ = win.hide();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_pick, player_options, open_spotify, mini, update_check, update_install
+            status, login, logout, api, player_start, player_send, player_key, player_pick, player_options, set_tray, set_eq, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")
-        .run(|app, e| {
-            if let tauri::RunEvent::Exit = e {
+        .run(|app, e| match e {
+            tauri::RunEvent::Exit => {
+                eq_active(&app.state::<Config>(), false);
                 tauri::async_runtime::block_on(app.state::<Soloist>().stop());
             }
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => show(app),
+            _ => {}
         });
 }

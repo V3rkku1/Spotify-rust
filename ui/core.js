@@ -24,7 +24,7 @@ const PATHS = {
   repeat: 'M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3', one: 'M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3M11 10.500l1.500-1v5',
   heart: 'M12 20C5 15 3 12 3 8.500A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 9 1.500C21 12 19 15 12 20z', vol: 'M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6M19.500 6.500a8 8 0 0 1 0 11', mute: 'M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4',
   more: 'M5 12h.01M12 12h.01M19 12h.01', back: 'M15 5l-7 7 7 7', fwd: 'M9 5l7 7-7 7', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5',
-  device: 'M4 5h16v11H4zM9 20h6M12 16v4', moon: 'M20 14A8.500 8.500 0 1 1 10 4a7 7 0 0 0 10 10z', add: 'M12 5v14M5 12h14', min: 'M6 12h12', max: 'M7 7h10v10H7z', close: 'M7 7l10 10M17 7L7 17', panel: 'M4 5h16v14H4zM14 5v14', mini: 'M3 5h18v14H3zM12 12h6v4h-6z', note: 'M9 18V6l10-2v12M9 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z',
+  device: 'M4 5h16v11H4zM9 20h6M12 16v4', moon: 'M20 14A8.500 8.500 0 1 1 10 4a7 7 0 0 0 10 10z', eq: 'M6 4v5M6 13v7M12 4v9M12 17v3M18 4v2M18 10v10M4 11h4M10 15h4M16 8h4', brush: 'M20 4L9.500 14.500M8 13c-3 0-3.500 2-3.500 4 0 1-1 2-2 2 4 2 8.500.500 8.500-3a3 3 0 0 0-3-3z', rail: 'M4 5h16v14H4zM9 5v14', full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', add: 'M12 5v14M5 12h14', min: 'M6 12h12', max: 'M7 7h10v10H7z', close: 'M7 7l10 10M17 7L7 17', panel: 'M4 5h16v14H4zM14 5v14', mini: 'M3 5h18v14H3zM12 12h6v4h-6z', note: 'M9 18V6l10-2v12M9 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z',
 }
 export function icon(name, fill) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
@@ -67,6 +67,7 @@ export function get(path, minutes = 10) {
   const hit = cache.get(path)
   if (hit && hit.until > Date.now()) return hit.value
   const value = api('GET', path)
+  if (cache.size > 300) cache.delete(cache.keys().next().value)
   cache.set(path, { value, until: Date.now() + minutes * 60e3 })
   value.catch(() => cache.delete(path))
   return value

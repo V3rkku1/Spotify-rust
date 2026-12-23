@@ -40,11 +40,11 @@ function fake() {
   window.entity = i => { const t = track(i); return { uri: t.uri, entity_type: 'track', decorations: { identity: { name: t.name }, playback: { duration_ms: t.duration_ms, content_ratings: [] }, visual_identity: { cover: [{ url: t.album.images[0].url, size: 'large' }] }, parent: { entity: { uri: t.album.uri, decorations: { identity: { name: t.album.name } } } }, creators: [{ entity: { uri: t.artists[0].uri, decorations: { identity: { name: t.artists[0].name } } } }] } } }
   let logged = !location.search.includes('out')
   window.__TAURI__ = {
-    window: { getCurrentWindow: () => ({ minimize: () => calls.push(['minimize']), toggleMaximize() {}, close() {} }) },
+    window: { getCurrentWindow: () => ({ minimize: () => calls.push(['minimize']), toggleMaximize() {}, setFullscreen: async on => { calls.push(['fullscreen', on]) }, close() {} }) },
     event: { listen: async (n, f) => { (on[n] ??= []).push(f) } },
     core: { invoke: async (cmd, a) => {
       calls.push([cmd, structuredClone(a)])
-      if (cmd == 'status') return { client_id: '', logged_in: logged, soloist: '/opt/soloist', normalization: 'auto', exclusive: false }
+      if (cmd == 'status') return { client_id: '', logged_in: logged, soloist: '/opt/soloist', normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: !location.search.includes('out'), os: 'windows' }
       if (cmd == 'update_check') return '9.9.9'
       if (cmd == 'login') { if (a.clientId.length != 32) throw { status: 400, message: 'A Client ID is 32 letters and digits.' }; logged = true }
       if (cmd == 'api') return structuredClone(answer(a.method, a.path))
@@ -108,7 +108,7 @@ function fake() {
     await shot(p, 'playlist')
     await p.evaluate(() => document.querySelector('#page').scrollTo(0, 1e6))
     await p.waitForFunction(() => document.querySelectorAll('#page .track').length === 130)
-    await p.click('#page .track:nth-child(105) .num')
+    await p.click('#page .track >> nth=104 >> .num')
     assert.deepEqual((await last(p, '/me/player/play'))[1].body, { context_uri: 'spotify:playlist:p0', offset: { position: 104 } })
     assert.equal(await p.evaluate(() => window.pwned), undefined)
   })
@@ -157,7 +157,7 @@ function fake() {
   })
   await test('settings, light theme, mini size', async () => {
     await p.click('#settings'); await p.waitForSelector('#dlg >> text=Volume levelling'); await shot(p, 'settings')
-    await p.selectOption('#dlg select >> nth=1', 'light'); await p.click('#dlg >> text=Done')
+    await p.click('#dlg >> text=Done'); await p.click('#customize'); await p.selectOption('#dlg select', 'light'); await p.click('#dlg >> text=Done')
     await go(p, '#/home', '.card'); await shot(p, 'light')
     await p.setViewportSize({ width: 340, height: 600 }); assert(await p.isHidden('main')); assert(await p.isVisible('#play') && await p.isVisible('#mini') && await p.isVisible('#close')); await shot(p, 'mini')
     const r = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])
@@ -174,10 +174,29 @@ function fake() {
     await p.click('#min'); assert(await last(p, 'minimize'))
     await p.click('text=Update to 9.9.9'); assert(await last(p, 'update_install'))
   })
+  await test('customize: looks, darkness, sizes, saved for next time', async () => {
+    await p.click('#customize'); await p.click('#dlg >> text=Black')
+    assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'color(srgb 0 0 0)')
+    await p.fill('#dlg input[type=range] >> nth=0', '80'); await p.check('text=Compact lists'); await shot(p, 'customize')
+    assert.deepEqual(await p.evaluate(() => { const { dark, glow, compact } = JSON.parse(localStorage.prefs); return [dark, glow, compact] }), [80, 0, true])
+    await p.click('#dlg >> text=Standard'); await p.click('#dlg >> text=Done'); await shot(p, 'compact')
+  })
+  await test('equalizer: preset and band', async () => {
+    await p.click('#equalizer'); await p.click('#dlg >> text=More bass'); await p.fill('#bands input >> nth=9', '3'); await p.waitForTimeout(250); await shot(p, 'eq')
+    assert.deepEqual((await last(p, 'set_eq'))[1].eq, { on: true, gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, 3] })
+    await p.click('#dlg >> text=Done')
+  })
+  await test('shrink the library, hide the panel, full screen', async () => {
+    await p.click('#fold'); await p.click('#hide'); await shot(p, 'rail')
+    assert.equal(await p.evaluate(() => document.querySelector('#side').offsetWidth), 72); assert(await p.isHidden('#panel'))
+    await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('f'); await p.waitForSelector('.zen #art img'); await shot(p, 'zen')
+    await p.keyboard.press('Escape'); assert.deepEqual((await last(p, 'fullscreen'))[1], false); assert(await p.isVisible('#page'))
+  })
   const q = await open('?out')
   await test('sign-in shows errors, then loads', async () => {
     await q.fill('#dlg input', 'nope'); await q.click('text=Sign in with Spotify'); await q.waitForSelector('text=32 letters'); await shot(q, 'signin')
     await q.fill('#dlg input', 'a'.repeat(32)); await q.click('text=Sign in with Spotify'); await q.waitForSelector('.card')
+    await q.click('#equalizer'); await q.waitForSelector('text=Get Equalizer APO')
   })
   await browser.close(); server.close()
 })()

@@ -1,6 +1,6 @@
 [package]
 name = "kaiku"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 
 [build-dependencies]
@@ -24,6 +24,12 @@ base64 = "0.22"
 rand = "0.9"
 rfd = "0.17"
 
+# Linux trays need an extra system library, so the tray is Windows and macOS only.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+
 [profile.release]
-lto = "thin"
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
 strip = true

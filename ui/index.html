@@ -5,7 +5,7 @@
 <title>Kaiku</title>
 <link rel="stylesheet" href="style.css">
 <body>
-<div id="glow" aria-hidden="true"><i></i><i></i><i></i></div>
+<div id="glow" aria-hidden="true"></div>
 <nav data-tauri-drag-region>
   <span id="brand" data-tauri-drag-region><img src="icon.svg" alt="" width="26" height="26"><b>Kaiku</b></span>
   <button id="back" aria-label="Back"></button><button id="fwd" aria-label="Forward"></button>
@@ -15,17 +15,17 @@
   <a href="#/stats/short_term">Your stats</a>
   <span class="gap" data-tauri-drag-region></span>
   <button id="update" class="solid" hidden></button>
-  <button id="settings" aria-label="Settings"></button>
+  <button id="equalizer" aria-label="Equalizer"></button><button id="customize" aria-label="Customize"></button><button id="settings" aria-label="Settings"></button>
   <span id="window"><button id="min" aria-label="Minimize"></button><button id="max" aria-label="Maximize"></button><button id="close" aria-label="Close"></button></span>
 </nav>
 <aside id="side" class="glass" aria-label="Library">
-  <header><a href="#/library/playlists">Your library</a><button id="add" aria-label="New playlist"></button></header>
+  <header><button id="fold" aria-label="Shrink library"></button><a href="#/library/playlists">Your library</a><button id="add" aria-label="New playlist"></button></header>
   <div id="kinds"></div>
   <div id="shelf"></div>
 </aside>
 <main id="page" tabindex="-1"></main>
 <aside id="panel" class="glass" aria-label="Now playing">
-  <header><b>Now playing</b><span id="quality"></span></header>
+  <header><b>Now playing</b><span id="quality"></span><button id="zen" aria-label="Full screen"></button><button id="hide" aria-label="Hide panel"></button></header>
   <div id="art"></div>
   <div id="big"></div>
   <section id="upnext"><h2>Up next <a href="#/queue">See all</a></h2><div></div></section>

@@ -10,7 +10,7 @@ export function ambient(src) {
   img.crossOrigin = 'anonymous'
   img.onerror = reset
   img.onload = () => {
-    const c = document.createElement('canvas'), n = c.width = c.height = 16, g = c.getContext('2d')
+    const c = document.createElement('canvas'), n = c.width = c.height = 16, g = c.getContext('2d', { willReadFrequently: true })
     g.drawImage(img, 0, 0, n, n)
     let d
     try { d = g.getImageData(0, 0, n, n).data } catch { return reset() }

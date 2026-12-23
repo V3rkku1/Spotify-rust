@@ -24,11 +24,14 @@ pub struct Settings {
     pub soloist: Option<PathBuf>,
     pub normalization: String,
     pub exclusive: bool,
+    /// Closing the window keeps the music playing in the tray.
+    pub tray: bool,
+    pub eq: crate::eq::Eq,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { soloist: None, normalization: "auto".into(), exclusive: false }
+        Self { soloist: None, normalization: "auto".into(), exclusive: false, tray: true, eq: Default::default() }
     }
 }
 
