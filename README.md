@@ -58,11 +58,10 @@ Soloist has no equalizer and plays straight to Windows. While the equalizer is o
 
 ## Release and updates
 
-1. Once: add the update signing key as the Actions secret `TAURI_SIGNING_PRIVATE_KEY`, and keep a backup. Installed apps only accept updates signed with this key. Without the secret, the setup file builds but can't be offered as updates.
-2. For each new version, raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push.
-3. When the build finishes, open Releases and publish the draft, with “Set as a pre-release” off: pre-releases are never offered as updates. Installed apps offer it within 6 hours, or at next start.
+1. For each new version, raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push to `main`.
+2. When the build finishes, open Releases and publish the draft, with “Set as a pre-release” off: pre-releases are never offered as updates. Installed apps offer it within 6 hours, or at next start.
 
-Installed apps read `latest.json` from the latest release without signing in, so updates only work while this repository is public.
+Kaiku asks GitHub for the latest release, downloads its setup file and installs it only if it matches the SHA-256 checksum GitHub lists. That catches damaged or swapped downloads, but updates aren't signed: anyone who can publish releases in this repository can update every installed copy. Protect the account with two-factor login. Updates only work while this repository is public.
 
 ## Notes
 

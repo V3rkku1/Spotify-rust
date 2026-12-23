@@ -4,6 +4,7 @@ mod lyrics;
 mod soloist;
 mod spotify;
 mod taskbar;
+mod update;
 
 use serde_json::{Value, json};
 use soloist::{Settings, Soloist};
@@ -12,7 +13,6 @@ use std::{path::PathBuf, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
-use tauri_plugin_updater::UpdaterExt;
 use tauri_plugin_window_state::StateFlags;
 
 struct Config {
@@ -270,28 +270,24 @@ fn mini(win: WebviewWindow, on: bool) -> Result<(), String> {
 
 /// The newer version's number, if there is one.
 #[tauri::command]
-async fn update_check(app: AppHandle) -> Result<Option<String>, String> {
-    let found = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| match e {
-        // Its own text only talks about JSON.
-        tauri_plugin_updater::Error::ReleaseNotFound => "The newest release on GitHub has no update file (latest.json) yet.".into(),
-        e => e.to_string(),
-    })?;
-    Ok(found.map(|u| u.version))
+async fn update_check() -> Result<Option<String>, String> {
+    Ok(update::check().await?.map(|u| u.version))
 }
 
-/// Downloads, verifies the signature, installs and restarts.
+/// Downloads, verifies the checksum, installs and restarts.
 #[tauri::command]
 async fn update_install(app: AppHandle, p: State<'_, Soloist>, cfg: State<'_, Config>) -> Result<(), String> {
-    let text = |e: tauri_plugin_updater::Error| e.to_string();
-    let Some(new) = app.updater().map_err(text)?.check().await.map_err(text)? else { return Ok(()) };
-    let file = new.download(|_, _| {}, || {}).await.map_err(text)?;
-    // Windows installs by ending this process at once, so stop Soloist first.
+    let Some(new) = update::check().await? else { return Ok(()) };
+    let file = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("Kaiku-update.exe");
+    new.download(&file).await?;
+    // The setup file may end this process at any time, so stop Soloist first.
     p.stop().await;
-    if let Err(e) = new.install(file) {
+    if let Err(e) = update::install(&file) {
         let _ = p.start(&cfg.get()).await;
-        return Err(e.to_string());
+        return Err(e);
     }
-    app.restart()
+    app.exit(0);
+    Ok(())
 }
 
 fn main() {
@@ -300,7 +296,6 @@ fn main() {
             show(app);
         }))
         .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()

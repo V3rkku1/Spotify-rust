@@ -35,14 +35,17 @@ jobs:
         with: { workspaces: src-tauri, shared-key: windows, save-if: "${{ github.ref_name == 'main' }}" }
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - if: github.ref_name == 'main'
-        name: Build, with update files when the signing key is set
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        name: Build the setup file
+        run: npx -y @tauri-apps/cli@2 build
+      # Run the way the app updates itself: it must install without questions and open Kaiku.
+      - if: github.ref_name == 'main'
+        name: Install it like an update
+        env: { MSYS_NO_PATHCONV: "1" }
         run: |
-          signed=$([ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && echo true || echo false)
-          echo "{\"bundle\":{\"createUpdaterArtifacts\":$signed}}" > updater.json
-          npx -y @tauri-apps/cli@2 build --config updater.json
+          src-tauri/target/release/bundle/nsis/Kaiku_*_x64-setup.exe /P /UPDATE /R /ARGS
+          for i in $(seq 30); do tasklist | grep -qi '^kaiku.exe' && break; sleep 1; done
+          tasklist | grep -i '^kaiku.exe'
+          taskkill /F /IM kaiku.exe
       # Into a draft release, not Actions artifacts, whose storage quota is small.
       - if: github.ref_name == 'main'
         name: Put the setup file in a draft release
@@ -53,17 +56,10 @@ jobs:
           [ "$r" = success ] || { echo "::error::The sound test: $r"; exit 1; }
           v=$(jq -r .version src-tauri/tauri.conf.json | tr -d '\r'); tag=v$v
           cd src-tauri/target/release/bundle/nsis
-          setup="Kaiku_${v}_x64-setup.exe"; files=("$setup")
+          setup="Kaiku_${v}_x64-setup.exe"
           case $(gh release view "$tag" --json isDraft -q .isDraft || echo none) in
             false) echo "::warning::$tag is already published. Raise the version to release again."; exit 0;;
             none) gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Kaiku $tag" --notes "Windows may warn on first launch, because the setup file isn't code-signed.";;
             true) gh release edit "$tag" --draft --target "$GITHUB_SHA";;
           esac
-          if [ -f "$setup.sig" ]; then
-            jq -n --arg v "$v" --rawfile sig "$setup.sig" --arg url "https://github.com/$GH_REPO/releases/download/$tag/$setup" \
-              '{version: $v, platforms: {"windows-x86_64": {signature: $sig, url: $url}}}' > latest.json
-            files+=(latest.json)
-          else
-            echo "::warning::No signing key, so this version can't be offered as an update."
-          fi
-          gh release upload "$tag" "${files[@]}" --clobber
+          gh release upload "$tag" "$setup" --clobber
