@@ -253,7 +253,11 @@ fn mini(win: WebviewWindow, on: bool) -> Result<(), String> {
 /// The newer version's number, if there is one.
 #[tauri::command]
 async fn update_check(app: AppHandle) -> Result<Option<String>, String> {
-    let found = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+    let found = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| match e {
+        // Its own text only talks about JSON.
+        tauri_plugin_updater::Error::ReleaseNotFound => "The newest release on GitHub has no update file (latest.json) yet.".into(),
+        e => e.to_string(),
+    })?;
     Ok(found.map(|u| u.version))
 }
 
