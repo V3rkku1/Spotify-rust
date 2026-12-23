@@ -35,7 +35,7 @@ impl Config {
 async fn status(sp: State<'_, Spotify>, cfg: State<'_, Config>) -> Result<Value, ()> {
     let (client_id, logged_in) = sp.status().await;
     let s = cfg.get();
-    Ok(json!({"client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "eq": s.eq, "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
+    Ok(json!({"version": env!("CARGO_PKG_VERSION"), "client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "eq": s.eq, "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
 }
 
 #[tauri::command]

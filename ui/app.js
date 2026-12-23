@@ -477,7 +477,7 @@ PAGES.settings = async () => {
       opt('Exclusive audio output', 'Other apps go silent while music plays', flip(exclusive, v => { exclusive = v; options() }))),
     group('app', 'App',
       s.os !== 'linux' && opt('Keep playing when the window closes', 'Kaiku stays in the tray', flip(s.tray, act(on => invoke('set_tray', { on })))),
-      opt('Updates', 'Checked at start and every 6 hours', button('Check now', () => lookForUpdate(true)))),
+      opt('Updates', `You have version ${s.version}. Checked at start and every 6 hours`, button('Check now', () => lookForUpdate(true)))),
     group('keys', 'Keyboard shortcuts', ...Object.entries(keys).map(([what, key]) => opt(what, null, h('kbd', null, key)))),
     h('p.dim', null, 'Music, artwork and metadata provided by Spotify. Kaiku is not made or endorsed by Spotify.'))]
 }

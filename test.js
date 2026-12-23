@@ -51,7 +51,7 @@ function fake() {
       calls.push([cmd, structuredClone(a)])
       if (cmd == 'player_start' && !location.search.includes('out')) setTimeout(() => { fire('player', { type: 'engine', state: 'running' }); setTimeout(() => fire('player', { type: 'auth_state', logged_in: true, is_active: !!window.active, device_name: 'Kaiku' }), 700) }, 100)
       if (cmd == 'save_volume') localStorage.fakeVolume = a.volume
-      if (cmd == 'status') return { volume: localStorage.fakeVolume && +localStorage.fakeVolume, client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows' }
+      if (cmd == 'status') return { version: '1.2.3', volume: localStorage.fakeVolume && +localStorage.fakeVolume, client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows' }
       if (cmd == 'lyrics') return a.title === 'Tin Roof' ? { synced: null, plain: 'Plain words' } : { synced: '[00:01.00]Boats go home\n[00:03.00]under paper light\n[00:06.00]\n[01:30.00]we wait for morning\n[01:40.00]by the water', plain: 'x' }
       if (cmd == 'copied_id') return window.clip ?? null
       if (cmd == 'save_theme') return 'C:\\Users\\x\\Downloads\\Kaiku ' + a.name + '.kaikutheme'
@@ -183,7 +183,7 @@ function fake() {
     assert.deepEqual((await last(p, 'Lake road'))[1].body, { name: 'Lake road', public: false })
   })
   await test('settings, light theme, mini size', async () => {
-    await p.click('#settings'); await p.waitForSelector('text=Volume levelling'); await shot(p, 'settings')
+    await p.click('#settings'); await p.waitForSelector('text=Volume levelling'); await p.waitForSelector('text=You have version 1.2.3'); await shot(p, 'settings')
     await p.fill('.settings input[type=search]', 'exclusive'); assert.equal(await p.locator('.opt:visible').count(), 1)
     await p.check('.opt:has-text("Exclusive") input'); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'auto', exclusive: true })
     await p.fill('.settings input[type=search]', ''); await p.click('.opt:has-text("Theme maker") button'); await p.click('.looks >> text=Paper'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Paper')
