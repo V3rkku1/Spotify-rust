@@ -1,5 +1,7 @@
 import { $, h, icon, toast, act, api, get, write, forget, invoke, throttle, norm, pic, time, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
 import './glass.js'
+import { lyricsPage } from './lyrics.js'
+import { djPage, djName } from './dj.js'
 import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, expired, setSignedIn, loadQueue } from './player.js'
 
 let me = {}
@@ -169,7 +171,7 @@ const PAGES = {
     albums.delete(undefined)
     if ([recent, lists, artists, tracks, fresh].every(r => r.status === 'rejected')) throw recent.reason
     return [h('h1', null, `${hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}${me.display_name ? `, ${me.display_name}` : ''}`),
-      section('Jump back in', [...albums.values()].slice(0, 10), '#/stats/recent'),
+      albums.size > 0 && h('section', null, h('h2', null, 'Jump back in', h('a', { href: '#/stats/recent' }, 'See all')), h('.tiles', null, [...albums.values()].slice(0, 6).map(card))),
       section('Your playlists', val(lists, r => r.items), '#/library/playlists'),
       section('On repeat this month', val(tracks, r => r.items), '#/stats/short_term'),
       section('Your artists', val(artists, r => r.items)),
@@ -450,6 +452,8 @@ function lookGroup() {
     opt('Compact lists', 'Fits more tracks on screen', flip(prefs.compact, set('compact'))),
     opt('Simple effects', 'No blur or animation, for slow computers', flip(prefs.lite, set('lite'))))
 }
+PAGES.lyrics = async () => lyricsPage()
+PAGES.dj = async () => djPage()
 PAGES.settings = async () => {
   const s = await invoke('status')
   let { normalization, exclusive } = s
@@ -471,7 +475,7 @@ PAGES.settings = async () => {
     page.querySelectorAll('.looks').forEach(l => { l.hidden = !!q })
   } })
   const button = (text, fn) => h('button.quiet', { onclick: act(fn) }, text)
-  const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the track': 'L', 'Full-screen player': 'F', 'Shrink the library': 'Ctrl + B', Search: 'Ctrl + K' }
+  const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the track': 'L', 'Full-screen player': 'F', Lyrics: 'Y', 'Shrink the library': 'Ctrl + B', Search: 'Ctrl + K' }
   return [h('.settings', null, h('.bar', null, h('h1', null, 'Settings'), find),
     group('account', 'Account', opt(me.display_name ?? 'Signed in', 'Spotify Premium account', button('Sign out', async () => { await invoke('logout'); forget(); setSignedIn(false); await setup() }))),
     lookGroup(),
@@ -525,14 +529,19 @@ async function equalizer() {
   let eq = s.eq
   const save = act(() => invoke('set_eq', { eq, save: true })), live = throttle(40, act(() => invoke('set_eq', { eq, save: false })))
   const on = h('input', { type: 'checkbox', checked: eq.on, onchange: () => { eq = { ...eq, on: on.checked }; save() } })
+  // A line through the slider knobs. Each piece levels out at its band, so it never swings past one.
+  const NS = 'http://www.w3.org/2000/svg', curve = document.createElementNS(NS, 'svg'), line = document.createElementNS(NS, 'path')
+  curve.setAttribute('viewBox', '0 0 100 24'); curve.setAttribute('preserveAspectRatio', 'none'); curve.append(line)
+  const trace = () => line.setAttribute('d', eq.gains.reduce((d, g, i, all) => d + (i ? `C${10 * i} ${12 - all[i - 1]} ${10 * i} ${12 - g} ${10 * i + 5} ${12 - g}` : `M5 ${12 - g}`), ''))
+  trace()
   const sign = g => (g > 0 ? '+' : '') + g
   const bands = HZ.map((hz, i) => {
     const out = h('output', null, sign(eq.gains[i]))
-    const r = h('input', { type: 'range', min: -12, max: 12, step: 1, value: eq.gains[i], ariaLabel: `${hz} Hz`, oninput: () => { eq.gains[i] = +r.value; out.textContent = sign(+r.value); on.checked = eq.on = true; live() }, onchange: save })
+    const r = h('input', { type: 'range', min: -12, max: 12, step: 1, value: eq.gains[i], ariaLabel: `${hz} Hz`, oninput: () => { eq.gains[i] = +r.value; out.textContent = sign(+r.value); trace(); on.checked = eq.on = true; live() }, onchange: save, title: 'Double-click for 0', ondblclick: () => { r.value = 0; r.oninput(); save() } })
     return { el: h('label', null, out, r, hz), set: g => { r.value = g; out.textContent = sign(g) } }
   })
-  dialog('Equalizer', h('label.check', null, on, 'On'), h('.bar', null, Object.entries(CURVES).map(([name, c]) => h('button.chip', { onclick: () => { eq = { on: true, gains: [...c] }; on.checked = true; bands.forEach((b, i) => b.set(c[i])); save() } }, name))),
-    h('div', { id: 'bands' }, bands.map(b => b.el)), h('p.dim', null, s.exclusive ? 'Exclusive audio output is on, so the equalizer has no effect. Turn it off in Settings.' : 'Built in, and only for music played by Kaiku on this computer. Boosting turns the other bands down a little, so nothing distorts.'),
+  dialog('Equalizer', h('label.check', null, on, 'On'), h('.bar', null, Object.entries(CURVES).map(([name, c]) => h('button.chip', { onclick: () => { eq = { on: true, gains: [...c] }; on.checked = true; bands.forEach((b, i) => b.set(c[i])); trace(); save() } }, name))),
+    h('div', { id: 'bands' }, curve, bands.map(b => b.el)), h('p.dim', null, s.exclusive ? 'Exclusive audio output is on, so the equalizer has no effect. Turn it off in Settings.' : 'Built in, and only for music played by Kaiku on this computer. Boosting turns the other bands down a little, so nothing distorts.'),
     h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Done')))
 }
 
@@ -574,6 +583,8 @@ async function route() {
   document.querySelectorAll('nav a').forEach(a => { a.ariaCurrent = a.hash.split('/')[1] === name ? 'page' : null })
   if (name === 'search' && document.activeElement !== $('#q')) $('#q').value = args[1] ?? ''
   mark()
+  document.body.classList.toggle('words', name === 'lyrics')
+  $('#words').classList.toggle('on', name === 'lyrics')
   // Fast pages swap straight in. Slow ones show placeholders.
   page.ariaBusy = 'true'
   const slow = setTimeout(() => page.replaceChildren(wait()), 180)
@@ -610,13 +621,14 @@ addEventListener('keydown', e => {
   if ($('#dlg').open || e.target.closest('input, textarea, select, [popover]')) return
   if (e.key === ' ' && e.target.closest('button, a, summary')) return
   const key = (ctrl ? 'C' : '') + (e.shiftKey ? 'S' : '') + (e.key.length === 1 ? e.key.toLowerCase() : e.key)
-  const fn = { ' ': toggle, CArrowRight: () => skip('next'), CArrowLeft: () => skip('prev'), SArrowRight: () => seek(position() + 1e4), SArrowLeft: () => seek(position() - 1e4), CArrowUp: () => volume(S.volume + 5), CArrowDown: () => volume(S.volume - 5), f: () => zen(), Cb: () => fold(!document.body.classList.contains('rail')), Escape: () => zen(false), m: mute, l: like }[key]
+  const fn = { ' ': toggle, CArrowRight: () => skip('next'), CArrowLeft: () => skip('prev'), SArrowRight: () => seek(position() + 1e4), SArrowLeft: () => seek(position() - 1e4), CArrowUp: () => volume(S.volume + 5), CArrowDown: () => volume(S.volume - 5), f: () => zen(), y: () => $('#words').click(), Cb: () => fold(!document.body.classList.contains('rail')), Escape: () => zen(false), m: mute, l: like }[key]
   if (fn) { e.preventDefault(); act(fn)() }
 })
 
 async function begin() {
   forget()
   me = await get('/me', 1440)
+  djName(me.display_name)
   setSignedIn(true)
   shelf()
   route()

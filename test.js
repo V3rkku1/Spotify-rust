@@ -36,6 +36,9 @@ function fake() {
     if (at.startsWith('/me/player')) return null
     throw { status: 404, message: 'Not found' }
   }
+  window.spoken = []
+  window.SpeechSynthesisUtterance = function (t) { this.text = t }
+  Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => [{ name: 'Test voice', localService: true, default: true }], cancel() {}, addEventListener() {}, speak(u) { spoken.push(u.text); u.onstart(); setTimeout(() => u.onend(), 150) } } })
   window.fire = (name, payload) => on[name]?.forEach(f => f({ payload }))
   window.entity = i => { const t = track(i); return { uri: t.uri, entity_type: 'track', decorations: { identity: { name: t.name }, playback: { duration_ms: t.duration_ms, content_ratings: [] }, visual_identity: { cover: [{ url: t.album.images[0].url, size: 'large' }] }, parent: { entity: { uri: t.album.uri, decorations: { identity: { name: t.album.name } } } }, creators: [{ entity: { uri: t.artists[0].uri, decorations: { identity: { name: t.artists[0].name } } } }] } } }
   let logged = !location.search.includes('out')
@@ -46,6 +49,7 @@ function fake() {
     core: { invoke: async (cmd, a) => {
       calls.push([cmd, structuredClone(a)])
       if (cmd == 'status') return { client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows' }
+      if (cmd == 'lyrics') return a.title === 'Tin Roof' ? { synced: null, plain: 'Plain words' } : { synced: '[00:01.00]Boats go home\n[00:03.00]under paper light\n[00:06.00]\n[01:30.00]we wait for morning\n[01:40.00]by the water', plain: 'x' }
       if (cmd == 'update_check') return '9.9.9'
       if (cmd == 'login') { if (a.clientId.length != 32) throw { status: 400, message: 'A Client ID is 32 letters and digits.' }; logged = true }
       if (cmd == 'api') return structuredClone(answer(a.method, a.path))
@@ -195,7 +199,11 @@ function fake() {
     await p.click('.looks >> text=Standard'); await go(p, '#/album/al1', '#page .track'); await shot(p, 'compact')
   })
   await test('equalizer: preset and band', async () => {
-    await p.click('#equalizer'); await p.click('#dlg >> text=More bass'); await p.fill('#bands input >> nth=9', '3'); await shot(p, 'eq')
+    await p.click('#equalizer'); await p.click('#dlg >> text=More bass'); await p.fill('#bands input >> nth=9', '3')
+    // The curve runs from the middle of the top knob position to the middle of the bottom one.
+    const [svg, input] = await p.evaluate(() => ['svg', 'input'].map(s => { const r = document.querySelector('#bands ' + s).getBoundingClientRect(); return [r.top, r.bottom] }))
+    assert(Math.abs(svg[0] - input[0] - 7) < 1.5 && Math.abs(input[1] - svg[1] - 7) < 1.5, `${svg} ${input}`)
+    await shot(p, 'eq')
     assert.deepEqual((await last(p, '"save":true'))[1].eq, { on: true, gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, 3] })
     await p.click('#dlg >> text=Done')
   })
@@ -204,6 +212,30 @@ function fake() {
     assert.equal(await p.evaluate(() => document.querySelector('#side').offsetWidth), 72); assert(await p.isHidden('#panel'))
     await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('f'); await p.waitForSelector('.zen #art img'); await shot(p, 'zen')
     await p.keyboard.press('Escape'); assert.deepEqual((await last(p, 'fullscreen'))[1], false); assert(await p.isVisible('#page'))
+  })
+  await test('lyrics: follow, light up, seek, untimed', async () => {
+    const at = (i, ms, speed = 1) => p.evaluate(([i, ms, speed]) => fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(i), position: { position_ms: ms, timestamp_ms: Date.now(), speed }, volume: 62, options: { shuffle: false, repeat: 'off' } }), [i, ms, speed])
+    await at(0, 3500); await p.click('#words'); await p.waitForSelector('.line.now >> text=paper'); await p.waitForTimeout(500); await shot(p, 'lyrics')
+    await at(0, 92000); await p.waitForSelector('.line.now >> text=morning'); assert.equal(await p.locator('.line.sung').count(), 3)
+    await p.keyboard.press('f'); await p.waitForTimeout(1200); await shot(p, 'lyrics-full'); assert(await p.isVisible('.line.now') && await p.isVisible('#art img')); await p.keyboard.press('Escape')
+    await p.click('.line >> text=Boats'); assert.equal((await last(p, 'position_ms'))[1].cmd.position_ms, 1000)
+    await at(2, 0); await p.waitForSelector('text=Plain words')
+    await p.click('#words'); await p.waitForSelector('.lyrics', { state: 'detached' })
+  })
+  await test('DJ: talks, turns the music down and back, changes sets, takes requests, lets go', async () => {
+    const say = () => p.evaluate(() => spoken.length), sets = () => p.evaluate(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/play') && c[1].body?.uris).map(c => c[1].body.uris))
+    const playing = (uri, ms) => p.evaluate(([i, ms]) => fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(i), position: { position_ms: ms, timestamp_ms: Date.now(), speed: 1 }, volume: 62, options: { shuffle: false, repeat: 'off' } }), [+uri.match(/\d+$/)[0], ms])
+    await p.waitForTimeout(900); await go(p, '#/dj', 'text=Start the DJ'); const n = (await sets()).length
+    await p.click('text=Start the DJ'); await p.waitForSelector('text=Stop the DJ'); assert.equal(await say(), 1)
+    await p.waitForTimeout(400); await shot(p, 'dj')
+    assert.deepEqual(await p.evaluate(() => calls.filter(c => c[1]?.cmd?.command === 'set_volume').slice(-2).map(c => c[1].cmd.volume)), [22, 62])
+    const set = (await sets()).at(-1); assert(set.length > 2 && set.length <= 5)
+    await playing(set[0], 5000); await p.waitForTimeout(700); assert.equal((await sets()).length, n + 1)
+    const end = await p.evaluate(i => entity(i).decorations.playback.duration_ms, +set.at(-1).match(/\d+$/)[0])
+    await playing(set.at(-1), end - 700); await p.waitForFunction(k => spoken.length === k, 2); assert.equal((await sets()).length, n + 2)
+    await p.fill('.dj form input', '90s rock'); await p.click('text=Ask >> nth=-1'); await p.waitForFunction(k => spoken.length === k, 3)
+    assert(await last(p, 'genre%3A%22rock%22%20year%3A1990-1999'))
+    const asked = (await sets()).at(-1); await playing(asked[0], 1000); await p.waitForTimeout(700); await playing('x1000', 1000); await p.waitForSelector('text=Start the DJ')
   })
   const q = await open('?out')
   await test('setup: every step, errors, pairing', async () => {

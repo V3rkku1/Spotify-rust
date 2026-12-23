@@ -1,5 +1,6 @@
 //! Kaiku's own equalizer. Soloist plays straight to Windows, so its sound is recorded from Windows
 //! (only Soloist's, never other apps'), filtered, and played by Kaiku. Nothing is saved.
+#![cfg_attr(not(windows), allow(dead_code))] // Linux is only for development
 use serde::{Deserialize, Serialize};
 use std::{f64::consts::PI, sync::Mutex};
 

@@ -10,6 +10,8 @@ A Windows music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 - **Library**: playlists, liked songs, albums, artists, podcasts, saved episodes, audiobooks
 - **Playlists**: create, edit, cover image, reorder by dragging, add, remove, delete, filter
 - **Search** every type, browse by genre, or paste a Spotify link
+- **Lyrics** that follow the music and light up word by word, also in full screen. Click a line to jump there
+- **DJ**: sets from your favorites, throwbacks, liked songs and new releases, a voice between them, and requests like "90s rock". It follows simple rules, not an AI model
 - **Stats**: top artists and tracks for 4 weeks, 6 months or a year, saved as a playlist in one click; recent plays
 - **Customize**: ready-made looks down to pure black, darkness, cover glow, glass blur, text size, compact lists, accent color, simple effects for slow computers
 - **Equalizer**: built in, 10 bands and presets, only for Kaiku's music
@@ -31,7 +33,7 @@ Soloist builds stop working after 90 days, so Kaiku replaces its copy after 60. 
 
 ## What Spotify doesn't let other apps do
 
-Lyrics, downloads, Discover Weekly and other made-for-you mixes, radio, DJ, Jam, friend activity, music videos and crossfade have no public API.
+Its own lyrics and AI DJ, downloads, Discover Weekly and other made-for-you mixes, radio, Jam, friend activity, music videos and crossfade have no public API.
 
 Removing a track from a playlist removes every copy of it in that playlist; the API has no per-position removal.
 
@@ -62,5 +64,7 @@ Soloist has no equalizer and plays straight to Windows. While the equalizer is o
 Installed apps read `latest.json` from the latest release without signing in, so updates only work while this repository is public.
 
 ## Notes
+
+Opening lyrics sends the song's title, artist, album and length to [LRCLIB](https://lrclib.net), a free community database. Lines are timed there; the timing of single words is estimated.
 
 The login token is stored in a file only your user account can read, not in the system keychain. Soloist's local control port has no password, so other programs on the computer could control playback.

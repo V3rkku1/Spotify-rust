@@ -258,7 +258,7 @@ function tick() {
 setInterval(() => { if (!document.hidden && S.playing) tick() }, 500)
 addEventListener('playing', draw)
 
-put('#prev', 'prev', true); put('#next', 'next', true); put('#sleep', 'moon'); put('#mini', 'mini'); put('#view', 'panel')
+put('#prev', 'prev', true); put('#next', 'next', true); put('#sleep', 'moon'); put('#words', 'mic'); put('#mini', 'mini'); put('#view', 'panel')
 $('#play').onclick = act(toggle)
 $('#next').onclick = act(() => skip('next'))
 $('#prev').onclick = act(() => skip('prev'))
@@ -268,6 +268,7 @@ $('#like').onclick = act(like)
 $('#mute').onclick = act(mute)
 $('#device').onclick = act(pickDevice)
 $('#sleep').onclick = sleep
+$('#words').onclick = () => location.hash === '#/lyrics' ? history.back() : location.hash = '#/lyrics'
 $('#mini').onclick = act(() => invoke('mini', { on: innerWidth > 760 }))
 $('#vol').oninput = () => volume(+$('#vol').value)
 $('#seek').oninput = () => { dragging = true; fill($('#seek')); $('#pos').textContent = time(+$('#seek').value) }
