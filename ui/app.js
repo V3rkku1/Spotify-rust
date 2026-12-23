@@ -467,7 +467,7 @@ PAGES.settings = async () => {
   const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the track': 'L', 'Full-screen player': 'F', Lyrics: 'Y', 'Shrink the library': 'Ctrl + B', 'Standard look': 'Ctrl + Shift + R', Search: 'Ctrl + K' }
   return [h('.settings', null, h('.bar', null, h('h1', null, 'Settings'), find),
     group('account', 'Account', opt(me.display_name ?? 'Signed in', 'Spotify Premium account', button('Sign out', async () => { await invoke('logout'); forget(); setSignedIn(false); await setup() }))),
-    group('look', 'Look', opt('Theme maker', 'Themes, colors, backgrounds, fonts, motion and sounds', button('Open', () => { location.hash = '#/theme' }))),
+    group('look', 'Look', opt('Theme maker', 'Themes, colors, backgrounds, fonts, motion and sounds', button('Open', () => { location.hash = '#/theme/themes' })), opt('Background', 'Your own picture, GIF or video behind the app', button('Change', () => { location.hash = '#/theme/back' }))),
     group('layout', 'Layout', opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)), opt('Show the now playing panel', null, flip(!document.body.classList.contains('solo'), on => panel(!on)))),
     group('sound', 'Sound',
       h('.opt', null, h('span', null, 'Sound on this computer', state), h('span.bar', null, s.key && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),

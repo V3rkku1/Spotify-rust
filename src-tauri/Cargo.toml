@@ -1,6 +1,6 @@
 [package]
 name = "kaiku"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 
 [build-dependencies]
@@ -32,7 +32,6 @@ wasapi = "0.28"
 windows = { version = "0.62", features = ["Win32_Media_Audio", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Memory"] }
 
 [profile.release]
-lto = "fat"
-codegen-units = 1
+lto = "thin" # "fat" took minutes longer to build
 opt-level = "s"
 strip = true

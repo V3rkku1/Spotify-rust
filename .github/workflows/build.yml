@@ -4,6 +4,7 @@ on:
     branches: ["**"]
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -19,19 +20,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: src-tauri }
+        with: { workspaces: src-tauri, shared-key: windows, save-if: false }
       - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1.0.6
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml -- --ignored --nocapture live_sound
   windows:
-    needs: sound
     runs-on: windows-latest
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v5
+      # Branches can read main's cache. Saving their own took minutes and nothing else could use it.
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: src-tauri }
+        with: { workspaces: src-tauri, shared-key: windows, save-if: "${{ github.ref_name == 'main' }}" }
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - if: github.ref_name == 'main'
         name: Build, with update files when the signing key is set
@@ -46,6 +47,10 @@ jobs:
       - if: github.ref_name == 'main'
         name: Put the setup file in a draft release
         run: |
+          # The sound test runs alongside. Nothing is offered until it passes.
+          sound() { gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" -q '.jobs[]|select(.name=="sound").conclusion // "running"' | tr -d '\r'; }
+          for i in $(seq 60); do r=$(sound); [ "$r" = running ] || break; sleep 10; done
+          [ "$r" = success ] || { echo "::error::The sound test: $r"; exit 1; }
           v=$(jq -r .version src-tauri/tauri.conf.json | tr -d '\r'); tag=v$v
           cd src-tauri/target/release/bundle/nsis
           setup="Kaiku_${v}_x64-setup.exe"; files=("$setup")

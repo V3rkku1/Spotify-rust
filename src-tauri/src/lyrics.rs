@@ -40,4 +40,23 @@ mod tests {
         assert_eq!(best(&found, 180.).unwrap()["syncedLyrics"], "right");
         assert!(best(&found, 100.).is_none());
     }
+
+    /// Asks the real service: cargo test -- --ignored --nocapture real_lyrics
+    #[tokio::test]
+    #[ignore]
+    async fn real_lyrics() {
+        // Titles as Spotify writes them.
+        for (title, artist, album, secs) in [
+            ("Blinding Lights", "The Weeknd", "After Hours", 200.04),
+            ("Bohemian Rhapsody - Remastered 2011", "Queen", "A Night At The Opera (2011 Remaster)", 354.32),
+            ("Mr. Brightside", "The Killers", "Hot Fuss", 222.97),
+            ("Sandstorm", "Darude", "Before The Storm", 225.5),
+            ("Get Lucky (feat. Pharrell Williams and Nile Rodgers)", "Daft Punk", "Random Access Memories", 369.6),
+        ] {
+            let l = lyrics(title.into(), artist.into(), album.into(), secs).await.unwrap();
+            let timed = l["synced"].as_str().map_or(0, |s| s.lines().filter(|l| l.starts_with('[')).count());
+            println!("{title}: {timed} timed lines, plain {}, instrumental {}", l["plain"].is_string(), l["instrumental"]);
+            assert!(timed > 5 || l["instrumental"] == true, "{title}");
+        }
+    }
 }

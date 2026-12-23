@@ -29,11 +29,24 @@ let cover, wanted = {}, drawn
 /** What's behind the app: the playing cover, the listener's own picture, or nothing. */
 export function backdrop(next) {
   Object.assign(wanted, next)
-  const { kind, blur, picture } = wanted, src = kind === 'cover' ? cover : kind === 'image' ? picture : null
-  if (drawn === `${src} ${blur}`) return
-  drawn = `${src} ${blur}`
+  const { kind, blur, picture, video, still } = wanted, src = kind === 'cover' ? cover : kind === 'image' ? picture : null
+  const key = `${src} ${blur} ${still}`
+  if (drawn === key) return
+  drawn = key
   const mine = drawn, box = $('#cover')
   if (!src) return box.replaceChildren()
+  const show = el => {
+    const old = [...box.children]
+    box.append(el)
+    el.animate([{ opacity: 0 }, {}], old.length ? 700 : 0).onfinish = () => old.forEach(o => o.remove())
+  }
+  if (kind === 'image' && video) {
+    const v = document.createElement('video')
+    Object.assign(v, { muted: true, loop: true, autoplay: !still, src })
+    v.onloadeddata = () => { if (drawn === mine) show(v) }
+    v.onerror = () => { if (drawn === mine) box.replaceChildren() }
+    return
+  }
   const img = new Image()
   img.src = src
   img.decode().then(() => {
@@ -46,11 +59,11 @@ export function backdrop(next) {
       g.filter = `blur(${blur * .28}px) saturate(1.25)`
       g.drawImage(img, (320 - w) / 2, (200 - h) / 2, w, h)
     }
-    const old = [...box.children]
-    box.append(el)
-    el.animate([{ opacity: 0 }, {}], old.length ? 700 : 0).onfinish = () => old.forEach(o => o.remove())
+    show(el)
   }, () => drawn === mine && box.replaceChildren())
 }
+
+document.addEventListener('visibilitychange', () => { const v = $('#cover video'); if (v && !wanted.still) document.hidden ? v.pause() : v.play().catch(() => {}) })
 
 // Only Chromium (Windows) accepts an SVG filter as a backdrop. Elsewhere the CSS blur stays.
 if (window.chrome || navigator.userAgent.includes('Chrome')) {

@@ -9,7 +9,7 @@ const FONTS = { system: ['Standard', 'system-ui,sans-serif'], round: ['Rounded',
 const names = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v[0]]))
 const SHAPE = {
   theme: { dark: 'Dark', light: 'Light', auto: 'Match system' }, accent: '#ff7a59', accent2: '#5ac8ff', base: '', panel: '', ink: '', dark: [65, 0, 100],
-  back: { cover: 'Song cover', glow: 'Glow from the cover', image: 'My picture', plain: 'Plain color' }, backblur: [45, 0, 100], shade: [64, 0, 95], glow: [35, 0, 80],
+  back: { cover: 'Song cover', glow: 'Glow from the cover', image: 'My picture or video', plain: 'Plain color' }, backblur: [45, 0, 100], shade: [64, 0, 95], glow: [35, 0, 80],
   layout: { side: 'In the sidebar', top: 'At the top' }, frame: { glass: 'Glass', flat: 'Flat', neon: 'Neon lines', bevel: 'Old windows' }, round: [100, 0, 150], blur: [18, 0, 40], solid: [0, 0, 100],
   font: names(FONTS), caps: false, size: [100, 85, 130], compact: false,
   fx: { none: 'None', petals: 'Petals', hearts: 'Hearts', notes: 'Notes', stars: 'Stars', snow: 'Snow', bubbles: 'Bubbles', rain: 'Rain', code: 'Falling code', grid: 'Neon grid' }, fxcount: [40, 5, 120], fxspeed: [50, 10, 150], scan: false,
@@ -43,8 +43,9 @@ const READY = {
 }
 
 // ---- files: pictures, a font, sounds. Kept in the browser's database; they're too big for localStorage.
-const PICTURES = { image: ['Background picture', 'image/*'], sticker: ['Sticker', 'image/*'], cursor: ['Mouse pointer', 'image/*'], font: ['Font', '.ttf,.otf,.woff,.woff2'] }
-const LIMIT = 15e6
+const PICTURES = { image: ['Background picture or video', 'image/*,video/mp4,video/webm'], sticker: ['Sticker', 'image/*'], cursor: ['Mouse pointer', 'image/*'], font: ['Font', '.ttf,.otf,.woff,.woff2'] }
+const LIMIT = 15e6, VIDEO = 60e6
+const isVideo = f => /^video\/(mp4|webm)$/.test(f?.type)
 const db = new Promise((ok, no) => { const r = indexedDB.open('kaiku', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
 const kv = async (mode, fn) => { const t = (await db).transaction('kv', mode), r = fn(t.objectStore('kv')); return new Promise((ok, no) => { t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(new Error('There’s no room to save this theme.')) }) }
 const read = async (k, or) => await kv('readonly', s => s.get(k)) ?? or
@@ -73,8 +74,10 @@ export function look(change) {
   for (const [k, v] of Object.entries(vars)) v === '' || v == null ? root.style.removeProperty('--' + k) : root.style.setProperty('--' + k, v)
   // Constructed sheets ignore @import, and the page's rules block pictures from other sites.
   if (sheet.text !== p.css) { sheet.text = p.css; sheet.replaceSync(p.css) }
-  backdrop({ kind: p.lite && p.back === 'cover' ? 'glow' : p.back, blur: p.backblur, picture: links.image })
-  setFx(p); setSounds(p.sounds, p.soundvol)
+  backdrop({ kind: p.lite && p.back === 'cover' ? 'glow' : p.back, blur: p.backblur, picture: links.image, video: isVideo(files.image), still: p.lite || matchMedia('(prefers-reduced-motion:reduce)').matches })
+  setFx(p)
+  if (p.back === 'image' && isVideo(files.image) && !p.lite) root.classList.add('moving')
+  setSounds(p.sounds, p.soundvol)
 }
 async function setFiles(next) {
   files = next
@@ -107,7 +110,7 @@ export function turnPage(page) {
 
 // ---- sharing: a theme file is JSON with its files inside
 const asText = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob) })
-const KINDS = { image: /^image\/(png|jpeg|gif|webp|avif)$/, sticker: /^image\/(png|jpeg|gif|webp|avif)$/, cursor: /^image\/png$/, font: /./ }
+const KINDS = { image: /^(image\/(png|jpeg|gif|webp|avif)|video\/(mp4|webm))$/, sticker: /^image\/(png|jpeg|gif|webp|avif)$/, cursor: /^image\/png$/, font: /./ }
 async function pack(name, p, f) {
   const out = {}
   for (const k in f) out[k] = await asText(f[k])
@@ -119,14 +122,14 @@ export function unpack(text) {
   if (t?.kaiku !== 1) throw new Error('That isn’t a Kaiku theme.')
   const out = {}
   for (const [k, v] of Object.entries(t.files ?? {})) {
-    const m = typeof v === 'string' && v.length < LIMIT * 1.4 && v.match(/^data:([\w.+\/-]*);base64,([\w+\/=]+)$/)
+    const m = typeof v === 'string' && v.length < (k === 'image' ? VIDEO : LIMIT) * 1.4 && v.match(/^data:([\w.+\/-]*);base64,([\w+\/=]+)$/)
     if (!m || !(KINDS[k]?.test(m[1]) || Object.hasOwn(EVENTS, k))) continue
     out[k] = new Blob([Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))], { type: m[1] })
   }
   return { name: String(t.name || 'Shared theme').slice(0, 40), p: clean(t.look), f: out }
 }
 async function bring(file) {
-  if (file.size > LIMIT * 4) throw new Error('That theme is too big.')
+  if (file.size > VIDEO * 2) throw new Error('That theme is too big.')
   const { name, p, f } = unpack(await file.text())
   const use = async css => { $('#dlg').close(); await wear({ ...p, css }, f); await keep(name) }
   if (!p.css) return use('')
@@ -175,8 +178,9 @@ function file(key, title, accept, note) {
   const input = h('input', { type: 'file', accept, hidden: true, onchange: act(async () => {
     const f = input.files[0]
     if (!f) return
-    if (f.size > LIMIT) throw new Error('That file is too big. The limit is 15 MB.')
-    const ready = key === 'image' ? await shrink(f, 1920) : key === 'sticker' ? await shrink(f, 800) : key === 'cursor' ? await shrink(f, 32, 'image/png') : f
+    const max = key === 'image' && isVideo(f) ? VIDEO : LIMIT
+    if (f.size > max) throw new Error(`That file is too big. The limit is ${max / 1e6} MB.`)
+    const ready = isVideo(f) && key === 'image' ? f : key === 'image' ? await shrink(f, 1920) : key === 'sticker' ? await shrink(f, 800) : key === 'cursor' ? await shrink(f, 32, 'image/png') : f
     await setFiles({ ...files, [key]: ready }); await store('files', files)
     if (key === 'image') look({ back: 'image' })
     if (key === 'font') look({ font: 'own' })
@@ -214,7 +218,7 @@ const BODY = {
   },
   colors: () => [group('colors', 'Colors', color('Main color', 'accent', 'Buttons, sliders and the playing track'), color('Second color', 'accent2', 'Effects and neon lines'), color('Background color', 'base', null, '#161926'), color('Panel color', 'panel', null, '#232739'), color('Text color', 'ink', null, '#f5f3f8'),
     list('Theme', 'theme', 'Light or dark menus and lists'), slide('Darkness', 'dark'))],
-  back: () => [group('back', 'Background', list('Behind everything', 'back'), file('image', 'Background picture', PICTURES.image[1], 'Moving GIFs work too'), ['cover', 'image'].includes(prefs.back) && slide('Blur', 'backblur'), ['cover', 'image'].includes(prefs.back) && slide('Dim', 'shade'), prefs.back === 'glow' && slide('Glow', 'glow')),
+  back: () => [group('back', 'Background', list('Behind everything', 'back'), file('image', ...PICTURES.image, 'Pictures, GIFs, and MP4 or WebM videos up to 60 MB. Videos play without sound'), ['cover', 'image'].includes(prefs.back) && !(prefs.back === 'image' && isVideo(files.image)) && slide('Blur', 'backblur'), ['cover', 'image'].includes(prefs.back) && slide('Dim', 'shade'), prefs.back === 'glow' && slide('Glow', 'glow')),
     group('sticker', 'Sticker', file('sticker', 'Sticker picture', PICTURES.sticker[1], 'A character or logo that stands above the player. A PNG or GIF without background looks best'), files.sticker && list('Movement', 'sticker'), files.sticker && slide('Height', 'stickersize', ' px'))],
   shape: () => [group('shape', 'Shape', list('Home, DJ and stats', 'layout'), list('Panels', 'frame'), slide('Round corners', 'round'), slide('Solid panels', 'solid'), slide('Glass blur', 'blur', ' px')),
     group('text', 'Text', list('Font', 'font'), file('font', 'Font file', PICTURES.font[1]), check('Capital letters in titles', 'caps'), slide('Text size', 'size'), check('Compact lists', 'compact', 'Fits more tracks on screen')), group('pointer', 'Mouse', file('cursor', 'Mouse pointer', PICTURES.cursor[1]))],

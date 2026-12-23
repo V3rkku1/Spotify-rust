@@ -207,7 +207,7 @@ function fake() {
     }
     await go(p, '#/theme/back', 'text=Behind everything')
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
-    await p.setInputFiles('.opt:has-text("Background picture") input', { name: 'a.png', mimeType: 'image/png', buffer: png }); await p.waitForSelector('#cover canvas'); assert.equal(await p.evaluate(() => document.documentElement.dataset.back), 'image')
+    await p.setInputFiles('.opt:has-text("picture or video") input[type=file]', { name: 'a.png', mimeType: 'image/png', buffer: png }); await p.waitForSelector('#cover canvas'); assert.equal(await p.evaluate(() => document.documentElement.dataset.back), 'image')
     await p.setInputFiles('.opt:has-text("Sticker picture") input', { name: 'a.png', mimeType: 'image/png', buffer: png }); await p.waitForSelector('#sticker img', { state: 'attached' })
     await p.click('[role=tab] >> text=Sounds'); await p.waitForSelector('text=Your own sounds')
     await p.click('[role=tab] >> text=Code'); await p.fill('#maker textarea', '.card{rotate:3deg}#nope{'); await p.click('[role=tab] >> text=Themes')
@@ -224,6 +224,19 @@ function fake() {
     await p.setInputFiles('[aria-label="Theme file"]', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('nope') }).catch(async () => { await go(p, '#/theme/themes', '.looks'); await p.setInputFiles('[aria-label="Theme file"]', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('nope') }) }); await p.waitForSelector('#toast >> text=isn’t a Kaiku theme')
     await p.keyboard.press('Control+Shift+R'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Kaiku')
     await p.evaluate(() => fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(0), position: { position_ms: 75000, timestamp_ms: Date.now(), speed: 1 }, volume: 62, options: { shuffle: false, repeat: 'off' } })); await go(p, '#/home', '.card'); await p.waitForSelector('#cover canvas'); await p.waitForTimeout(shots ? 900 : 0); await shot(p, 'home-cover')
+  })
+  await test('video background: plays silent, stops for simple effects, saved', async () => {
+    await p.click('#settings'); await p.click('.opt:has-text("Background") button >> text=Change'); await p.waitForSelector('text=Behind everything')
+    const clip = Buffer.from(await p.evaluate(() => new Promise(done => {
+      const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 320; c.height = 200
+      const r = new MediaRecorder(c.captureStream(20), { mimeType: 'video/webm' }), t = setInterval(() => { g.fillStyle = `hsl(${Date.now() / 5 % 360} 60% 45%)`; g.fillRect(0, 0, 320, 200) }, 40)
+      r.ondataavailable = async e => done([...new Uint8Array(await e.data.arrayBuffer())]); r.start(); setTimeout(() => { r.stop(); clearInterval(t) }, 700)
+    })))
+    await p.setInputFiles('.opt:has-text("picture or video") input[type=file]', { name: 'a.webm', mimeType: 'video/webm', buffer: clip })
+    await p.waitForFunction(() => { const v = document.querySelector('#cover video'); return v && v.muted && !v.paused && v.currentTime > 0 }); assert(await p.isHidden('.slide:has-text("Blur")')); await shot(p, 'video')
+    await p.click('[role=tab] >> text=Motion'); await p.check('.opt:has-text("Simple effects") input'); await p.waitForFunction(() => document.querySelectorAll('#cover video').length === 1 && document.querySelector('#cover video').paused); await p.uncheck('.opt:has-text("Simple effects") input')
+    await p.reload(); await p.waitForSelector('#cover video'); await p.keyboard.press('Control+Shift+R'); await p.waitForFunction(() => !document.querySelector('#cover video'))
+    await p.evaluate(() => fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(0), position: { position_ms: 75000, timestamp_ms: Date.now(), speed: 1 }, volume: 62, options: { shuffle: false, repeat: 'off' } }))
   })
   await test('equalizer: preset and band', async () => {
     await p.click('#equalizer'); await p.click('#dlg >> text=More bass'); await p.fill('#bands input >> nth=9', '3')
