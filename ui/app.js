@@ -1,7 +1,7 @@
 import { $, h, icon, toast, act, api, get, recall, write, forget, invoke, throttle, norm, pic, time, pick, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
 import { tint } from './glass.js'
 import { lyricsPage, lyricsCard } from './lyrics.js'
-import { prefs, look, loadTheme, themePage, turnPage, fly, gallery, everyday, slide, list, opt, group, flip, choose } from './theme.js'
+import { DEFAULTS, clean, prefs, look, loadTheme, themePage, turnPage, fly, gallery, everyday, slide, list, opt, group, flip, choose } from './theme.js'
 import { djPage, djName, mix, find } from './dj.js'
 import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices, played } from './player.js'
 
@@ -131,9 +131,10 @@ function row(t, n, { onplay, extra, heart, album = true }) {
     pic(t.images, 42),
     h('.cell', null, h('.name.cell', { title: t.name }, t.name), h('p', null, t.explicit && h('span.e', { title: 'Explicit' }, 'E'), by.flatMap((a, i) => [i ? ', ' : '', h('a', { href: hrefOf(a.uri) }, a.name)])), progress && h('.bar100', null, progress)),
     h('.cell.album', null, album && t.album ? h('a', { href: hrefOf(t.album.uri) }, t.album.name) : t.date ?? ''),
+    t.added && h('.cell.when', null, day(t.added.slice(0, 10))),
     heart ?? h('span'), h('span.len', null, time(t.dur)),
     h('button', { ariaLabel: `More for ${t.name}`, onclick: e => more(...under(e.currentTarget)) }, icon('more')))
-  el.dataset.uri = t.uri; el.song = t
+  el.dataset.uri = t.uri; el.song = t; el.classList.toggle('dated', !!t.added)
   el.classList.toggle('off', !!t.off)
   if (t.uri === S.item?.uri) barsOn(el, true)
   return el
@@ -159,8 +160,14 @@ function card(x) {
     h('button.go', { ariaLabel: `Play ${x.name}`, onclick: go }, icon('play', true)))
 }
 const grid = (items, one) => h(one ? '.grid.row1' : '.grid', null, items.filter(Boolean).map(card))
-/** 'Title.class', items, link to all of them */
-const section = (title, items, href) => items.length > 0 && h('section' + (title.match(/\.\w+$/) ?? ''), null, h('h2', null, title.replace(/\.\w+$/, ''), href && h('a', { href }, 'See all')), grid(items, true))
+/** 'Title.class', items, link to all of them. One row that moves sideways. */
+function section(title, items, href) {
+  if (!items.length) return
+  const row = grid(items, true), [back, on] = [['back', -1, 'Back'], ['fwd', 1, 'More']].map(([i, way, t]) => h('button', { ariaLabel: `${t}: ${title.replace(/\.\w+$/, '')}`, onclick: () => row.scrollBy({ left: way * row.clientWidth * .85, behavior: prefs.lite || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }) }, icon(i)))
+  const show = row.onscroll = () => { const far = row.scrollWidth - row.clientWidth; back.hidden = on.hidden = far < 2; back.disabled = row.scrollLeft < 2; on.disabled = row.scrollLeft > far - 2 }
+  new ResizeObserver(show).observe(row)
+  return h('section' + (title.match(/\.\w+$/) ?? ''), null, h('h2', null, title.replace(/\.\w+$/, ''), h('span.ways', null, href && h('a', { href }, 'See all'), back, on)), row)
+}
 const empty = (text, button) => h('.empty', null, h('p', null, text), button)
 
 const lump = nodes => {
@@ -704,7 +711,7 @@ PAGES.settings = async to => {
       opt('Exclusive audio output', 'Other apps go silent while music plays. The equalizer has no effect', flip(exclusive, v => { exclusive = v; options() }))),
     group('look', 'Look', everyday()),
     group('layout', 'Layout', opt('Show the now playing panel', 'On the right in wide windows', flip(!document.body.classList.contains('solo'), on => panel(!on))), opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)),
-      list('Home, DJ and stats', 'layout'), list('Player', 'dock'), slide('Cover size', 'cards', ' px'), slide('Sidebar width', 'sidewidth', ' px'), opt('Hide parts', 'Choose what the sidebar, player and Home show', button('Choose', () => { location.hash = '#/theme/layout' }))),
+      list('Home, DJ and stats', 'layout'), list('Player', 'dock'), slide('Cover size', 'cards', ' px'), slide('Sidebar width', 'sidewidth', ' px'), slide('Now playing width', 'panelwidth', ' px'), opt('Hide parts', 'Choose what the sidebar, player and Home show', button('Choose', () => { location.hash = '#/theme/layout' }))),
     group('app', 'App',
       h('.opt.who', null, me.images?.length > 0 && pic(me.images, 44), h('span', null, me.display_name ?? 'Signed in', h('small', null, 'Your Spotify account')), button('Sign out', async () => { await invoke('logout'); forget(true); localStorage.removeItem('searches'); names.clear(); hint(); setSignedIn(false); await setup() })),
       s.os !== 'linux' && opt('Keep playing when the window closes', 'Kaiku stays in the tray', flip(s.tray, act(on => invoke('set_tray', { on })))),
@@ -941,6 +948,20 @@ const fold = on => { document.body.classList.toggle('rail', on); $('#fold').aria
 fold(!!localStorage.rail)
 const panel = off => { document.body.classList.toggle('solo', off); $('#view').classList.toggle('on', !off); localStorage.solo = off ? 1 : '' }
 panel(!!localStorage.solo)
+// Drag the inner edge of a side panel to size it. The library shrinks to icons when it gets too narrow.
+for (const [el, key, way] of [['#side', 'sidewidth', 1], ['#panel', 'panelwidth', -1]]) {
+  let from
+  const size = e => from.w + (e.clientX - from.x) * way
+  const grip = h('i.grip', { title: 'Drag to resize. Double-click for the standard size', ondblclick: () => { if (key === 'sidewidth') fold(false); look({ [key]: DEFAULTS[key] }) } })
+  grip.onpointerdown = e => { from = { x: e.clientX, w: $(el).offsetWidth }; grip.setPointerCapture(e.pointerId) }
+  grip.onpointermove = e => {
+    if (!from) return
+    if (key === 'sidewidth') fold(size(e) < 150)
+    document.documentElement.style.setProperty(key === 'sidewidth' ? '--side' : '--right', clean({ [key]: size(e) })[key] + 'px')
+  }
+  grip.onpointerup = grip.onpointercancel = e => { if (from && e.clientX !== from.x) look({ [key]: size(e) < 150 ? prefs[key] : clean({ [key]: size(e) })[key] }); from = null }
+  $(el).append(grip)
+}
 $('#view').onclick = () => panel(!document.body.classList.contains('solo'))
 
 // ---- updates
@@ -959,7 +980,7 @@ const quietly = () => lookForUpdate().catch(() => {}) // offline or no release y
 quietly()
 setInterval(quietly, 6 * 3600e3)
 
-$('#places').append(...[['home', '#/home', 'Home'], ['orb', '#/dj', 'DJ'], ['bell', '#/new', 'What’s new'], ['stats', '#/stats/short_term', 'Your stats'], ['heart', '#/library/tracks', 'Liked songs'], ['brush', '#/theme', 'Theme maker']].map(([i, href, t]) => h('a.to-' + i, { href, title: t }, icon(i), h('span', null, t))))
+$('#places').append(...[['home', '#/home', 'Home'], ['orb', '#/dj', 'DJ'], ['bell', '#/new', 'What’s new'], ['stats', '#/stats/short_term', 'Your stats'], ['heart', '#/library/tracks', 'Liked songs']].map(([i, href, t]) => h('a.to-' + i, { href, title: t }, icon(i), h('span', null, t))))
 look({})
 lyricsCard($('#verse'))
 invoke('ready_to_show')

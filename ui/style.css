@@ -5,11 +5,11 @@
 *{box-sizing:border-box;margin:0}
 [hidden]{display:none!important}
 html,body{height:100%}
-body{display:grid;grid-template:46px minmax(0,1fr)/var(--side,276px) minmax(0,1fr) 300px;column-gap:10px;padding:0 10px 10px;background:var(--bg);color:var(--text);font:14px/1.45 var(--font,system-ui,sans-serif);overflow:hidden;user-select:none;cursor:default;accent-color:var(--accent);isolation:isolate}
+body{display:grid;grid-template:46px minmax(0,1fr)/var(--side,276px) minmax(0,1fr) var(--right,300px);column-gap:10px;padding:0 10px 10px;background:var(--bg);color:var(--text);font:14px/1.45 var(--font,system-ui,sans-serif);overflow:hidden;user-select:none;cursor:default;accent-color:var(--accent);isolation:isolate}
 /* Only what floats over moving content needs a live blur. */
 #dock,#menu{backdrop-filter:blur(var(--blur,18px)) saturate(1.6);-webkit-backdrop-filter:blur(var(--blur,18px)) saturate(1.6)}
 body.solo{grid-template-columns:var(--side,276px) minmax(0,1fr)}
-body.rail{grid-template-columns:72px minmax(0,1fr) 300px}
+body.rail{grid-template-columns:72px minmax(0,1fr) var(--right,300px)}
 body.rail.solo{grid-template-columns:72px minmax(0,1fr)}
 .rail #side header{justify-content:center;padding:14px 0 8px}
 .rail #side :is(header a,#add,#kinds,.item div:last-child){display:none}
@@ -17,7 +17,7 @@ body.rail.solo{grid-template-columns:72px minmax(0,1fr)}
 aside header button{padding:7px}
 #side header a{margin-right:auto}
 #side header{padding-left:10px;gap:4px}
-#quality{margin-left:auto;margin-right:4px}
+#quality{margin-right:4px}
 body.solo #panel{display:none}
 .glass{background:linear-gradient(160deg,var(--raise),transparent 38%),var(--glass);border:1px solid var(--line);box-shadow:inset 0 1px 0 var(--shine),inset 1px 0 0 var(--raise),inset 0 -10px 22px -16px var(--shine),0 14px 40px -12px var(--shade)}
 /* Registered so a new cover's colours can fade in. A still gradient: animated blur cost a full CPU core. */
@@ -117,7 +117,7 @@ aside header{display:flex;align-items:center;justify-content:space-between;paddi
 ::-webkit-scrollbar-thumb{background:var(--track);border-radius:calc(9px*var(--round,1));border:3px solid transparent;background-clip:padding-box}
 ::-webkit-scrollbar-track{background:none}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--cards,150px),1fr));gap:8px}
-.row1{grid-template-rows:auto;grid-auto-rows:0;overflow:hidden;row-gap:0}
+.row1{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:calc(var(--cards,150px) + 12px);overflow:auto hidden;scrollbar-width:none;scroll-snap-type:x proximity;scroll-padding:8px}
 .card{position:relative;border-radius:calc(16px*var(--round,1));padding:8px;min-width:0;cursor:pointer}
 .card:hover,.card:focus-within{background:var(--raise)}
 .card .pic{aspect-ratio:1;margin-bottom:7px}
@@ -207,7 +207,7 @@ nav>:not(#brand,.gap,#window),#side,#page,#max,#view,#upnext,#panel header{displ
 @media(prefers-reduced-transparency:reduce){.glass{background:var(--bg);backdrop-filter:none!important}}
 @media(prefers-reduced-motion:reduce){*,#glow{transition:none!important}}
 .defs{position:absolute}
-.row1 .card{overflow:hidden}
+.row1 .card{scroll-snap-align:start}
 ::placeholder{color:var(--dim);opacity:1}
 .name,.item b,#title,.kind{text-shadow:0 1px 6px color-mix(in srgb,var(--bg),transparent 40%)}
 .lite *,.lite #glow{transition:none!important;text-shadow:none!important}
@@ -421,7 +421,7 @@ dialog ul{margin:10px 0 0;padding-left:20px;display:grid;gap:6px}
 .opt input[type=color]{width:52px;height:32px;padding:0;border:0;background:none}
 #maker textarea{width:100%;margin:12px 0;font-family:"Cascadia Mono",Consolas,monospace;user-select:text;resize:vertical}
 dialog .looks{max-height:250px;overflow:auto}
-.noside body:not(#x){grid-template-columns:minmax(0,1fr) 300px}
+.noside body:not(#x){grid-template-columns:minmax(0,1fr) var(--right,300px)}
 .noside body.solo:not(#x){grid-template-columns:minmax(0,1fr)}
 @media(max-width:1120px){.noside body:not(#x){grid-template-columns:minmax(0,1fr)}}
 .parts{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:0 36px}
@@ -665,3 +665,22 @@ dialog>input[type=search]{width:100%;margin-bottom:10px}
 .lite[data-frame=aurora] :is(.card,.track,.genres a,#play::before),.lite[data-frame=aurora] #art::before{animation:none!important}
 .lite[data-frame=aurora] #play::before{animation:none!important}
 @media(prefers-reduced-motion:reduce){[data-frame=aurora] :is(.card,.track,.genres a){animation:none!important}[data-frame=aurora] :is(#play,#art)::before{animation:none!important}}
+
+/* ---- layout: rows that move sideways, panels sized by hand, search in the middle */
+.grid.row1{margin:-14px -10px -20px;padding:14px 2px 28px} /* room for shadows and lifted cards */
+.ways{display:flex;align-items:center;gap:2px}
+.ways a{margin-right:6px}
+.ways button{padding:5px;color:var(--text)}
+.ways svg{width:18px;height:18px}
+#side,#panel{position:relative}
+.grip{position:absolute;inset:0 0 0 auto;width:8px;cursor:col-resize;touch-action:none;z-index:2}
+#panel .grip{inset:0 auto 0 0}
+.grip::after{content:"";position:absolute;inset:40% 2px;border-radius:9px;background:var(--dim);opacity:0;transition:opacity .15s}
+.grip:is(:hover,:active)::after{opacity:1}
+.zen .grip{display:none}
+@media(max-width:760px){.grip{display:none}}
+nav{position:relative}
+@media(min-width:1121px){[data-layout=side] #q{position:absolute;left:50%;translate:-50%;width:min(460px,30vw)}}
+.when{display:none;color:var(--dim);font-size:13px}
+@media(min-width:1500px){.track.dated{grid-template-columns:34px 38px minmax(0,1.5fr) minmax(0,1.1fr) minmax(0,.6fr) auto 50px 36px}.track.dated .when{display:block}}
+#panel header b{margin-right:auto}

@@ -7,7 +7,7 @@ import { EVENTS, setSounds, ownSounds, sound } from './sound.js'
 
 /** What can be hidden: [name, what CSS to hide]. Settings always stays reachable. */
 const PARTS = {
-  Sidebar: { dj: ['DJ', '#places .to-orb,nav>a[href="#/dj"]'], news: ['What’s new', '#places .to-bell,nav>a[href="#/new"]'], stats: ['Your stats', '#places .to-stats,nav>a[href^="#/stats"]'], liked: ['Liked songs', '#places .to-heart,#shelf .liked'], maker: ['Theme maker', '#places .to-brush'], kinds: ['Library filters', '#kinds'], side: ['Whole sidebar', '#side'] },
+  Sidebar: { dj: ['DJ', '#places .to-orb,nav>a[href="#/dj"]'], news: ['What’s new', '#places .to-bell,nav>a[href="#/new"]'], stats: ['Your stats', '#places .to-stats,nav>a[href^="#/stats"]'], liked: ['Liked songs', '#places .to-heart,#shelf .liked'], kinds: ['Library filters', '#kinds'], side: ['Whole sidebar', '#side'] },
   'Top bar': { logo: ['Name and logo', '#brand'], arrows: ['Back and forward', '#back,#fwd'], eq: ['Equalizer', '#equalizer'], brush: ['Theme maker', '#customize'] },
   Player: { heart: ['Save', '#like'], order: ['Shuffle and repeat', '#shuffle,#repeat'], times: ['Song times', '#pos,#dur'], device: ['Devices', '#device'], lyrics: ['Lyrics', '#words'], sleep: ['Sleep timer', '#sleep'], vol: ['Volume', '#mute,#vol'], view: ['Now playing button', '#view'], mini: ['Mini player', '#mini'] },
   'Now playing panel': { quality: ['Sound quality', '#quality'], names: ['Title under the cover', '#panel:not(.zen *) #big'], verse: ['Lyrics', '#verse'], next: ['Up next', '#upnext'] },
@@ -23,7 +23,7 @@ const SHAPE = {
   back: { cover: 'Song cover', glow: 'Glow from the cover', aurora: 'Aurora', image: 'My picture or video', plain: 'Plain color' }, backblur: [45, 0, 100], shade: [64, 0, 95], glow: [35, 0, 80],
   // `hide` belongs to the theme; `away` is what the person hid, and stays when the theme changes.
   hide: new Set(Object.keys(PART)), away: new Set(Object.keys(PART)),
-  dock: { card: 'Floating', bar: 'Full width' }, sidewidth: [276, 200, 380], cards: [150, 110, 240],
+  dock: { card: 'Floating', bar: 'Full width' }, sidewidth: [276, 200, 380], panelwidth: [300, 240, 460], cards: [150, 110, 240],
   layout: { side: 'In the sidebar', top: 'At the top' }, frame: { glass: 'Glass', aurora: 'Aurora', flat: 'Flat', neon: 'Neon lines', soft: 'Soft', bevel: 'Old windows', bare: 'None' }, round: [100, 0, 150], blur: [18, 0, 40], solid: [0, 0, 100],
   font: names(FONTS), caps: false, size: [100, 85, 130], compact: false,
   fx: { none: 'None', petals: 'Petals', hearts: 'Hearts', notes: 'Notes', stars: 'Stars', snow: 'Snow', bubbles: 'Bubbles', rain: 'Rain', code: 'Falling code', grid: 'Neon grid' }, fxcount: [40, 5, 120], fxspeed: [50, 10, 150], scan: false,
@@ -54,8 +54,8 @@ const READY = {
   Aurora: { back: 'aurora', match: true, accent: '#b78bff', accent2: '#ff7ad9', base: '#08070f', ink: '#ffffff', dark: 0, glow: 60, frame: 'aurora', hover: 'tilt', turn: 'fly', round: 110, cards: 175 },
   Graphite: { back: 'plain', base: '#1c1c1e', panel: '#2c2c2e', ink: '#f5f5f7', accent: '#ff375f', accent2: '#64d2ff', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
   Silver: { theme: 'light', back: 'plain', base: '#ffffff', panel: '#f2f2f7', ink: '#1d1d1f', accent: '#d70015', accent2: '#0071e3', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
-  Minimal: { back: 'plain', base: '#0c0c0e', panel: '#0c0c0e', ink: '#ededf0', accent: '#f4f4f5', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'news', 'verse', 'stats', 'maker', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
-  'Minimal light': { theme: 'light', back: 'plain', base: '#fbfbfa', panel: '#fbfbfa', ink: '#18181b', accent: '#18181b', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'news', 'verse', 'stats', 'maker', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
+  Minimal: { back: 'plain', base: '#0c0c0e', panel: '#0c0c0e', ink: '#ededf0', accent: '#f4f4f5', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'news', 'verse', 'stats', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
+  'Minimal light': { theme: 'light', back: 'plain', base: '#fbfbfa', panel: '#fbfbfa', ink: '#18181b', accent: '#18181b', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'news', 'verse', 'stats', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
   Glow: { back: 'glow', layout: 'top' }, Black: { back: 'plain', dark: 100, glow: 0 }, Midnight: { back: 'glow', dark: 82, glow: 22, accent: '#8ea2ff' }, Paper: { theme: 'light', back: 'glow', accent: '#d9542f', glow: 25 },
   Cyberpunk: { accent: '#fcee0a', accent2: '#00f0ff', base: '#12061f', panel: '#0b0614', ink: '#eafcff', dark: 45, back: 'cover', backblur: 25, shade: 78, frame: 'neon', round: 0, solid: 82, font: 'tech', caps: true, fx: 'grid', scan: true, hover: 'glitch', turn: 'glitch', spark: 'stars', sounds: 'neon' },
   'Idol stage': { accent: '#39c5bb', accent2: '#ff5fa8', base: '#0f2f38', ink: '#f2fffd', dark: 25, back: 'cover', backblur: 70, shade: 50, frame: 'glass', round: 140, font: 'round', fx: 'notes', fxcount: 26, hover: 'bounce', turn: 'zoom', spark: 'hearts', sticker: 'hop', sounds: 'idol' },
@@ -110,7 +110,7 @@ export function look(change) {
   root.classList.toggle('pointer', !!links.cursor)
   const vars = {
     // The same lightness for every hue, so text on it stays readable.
-    accent: p.match ? `light-dark(oklch(from var(--glow) .52 min(c,.15) h),oklch(from var(--glow) .76 min(c,.15) h))` : p.accent, accent2: p.match ? `oklch(from var(--glow2) .72 min(c,.15) h)` : p.accent2, dark: p.dark + '%', glowing: p.glow / 100, blur: p.blur + 'px', size: p.size / 100, on: p.match ? 'light-dark(#fff,#1a0f0b)' : bright(p.accent) ? '#1a0f0b' : '#fff', round: p.round / 100, shaded: p.shade / 100, font: FONTS[p.font][1], stickersize: p.stickersize + 'px', side: p.sidewidth + 'px', cards: p.cards + 'px',
+    accent: p.match ? `light-dark(oklch(from var(--glow) .52 min(c,.15) h),oklch(from var(--glow) .76 min(c,.15) h))` : p.accent, accent2: p.match ? `oklch(from var(--glow2) .72 min(c,.15) h)` : p.accent2, dark: p.dark + '%', glowing: p.glow / 100, blur: p.blur + 'px', size: p.size / 100, on: p.match ? 'light-dark(#fff,#1a0f0b)' : bright(p.accent) ? '#1a0f0b' : '#fff', round: p.round / 100, shaded: p.shade / 100, font: FONTS[p.font][1], stickersize: p.stickersize + 'px', side: p.sidewidth + 'px', right: p.panelwidth + 'px', cards: p.cards + 'px',
     base: p.base, lift: p.base && `color-mix(in srgb,${p.base},#fff 7%)`, bg: p.base && `color-mix(in srgb,${p.base},#000 ${p.dark}%)`,
     glass: p.panel && `color-mix(in srgb,${p.panel} ${p.solid}%,#ffffff0d)`, deep: p.panel,
     text: p.ink, dim: p.ink && `color-mix(in srgb,${p.ink},transparent 24%)`, raise: p.ink && `color-mix(in srgb,${p.ink},transparent 90%)`, line: p.ink && `color-mix(in srgb,${p.ink},transparent 86%)`,
@@ -137,8 +137,8 @@ async function setFiles(next) {
 }
 async function wear(p, f = {}) {
   // Comfort settings are the person's, not the theme's.
-  const { size, compact, lite, away } = prefs
-  look({ ...clean(p), size, compact, lite, away })
+  const { size, compact, lite, away, panelwidth } = prefs
+  look({ ...clean(p), size, compact, lite, away, panelwidth })
   await setFiles(f); await store('files', f)
 }
 export const loadTheme = async () => { await setFiles(await read('files', {})); sound('start') }
@@ -273,14 +273,14 @@ function tile(name, p, f, active, extra) {
   i.children[0].style.background = p.panel || (light ? '#fff' : '#ffffff24'); i.children[1].style.background = p.accent; i.children[2].style.background = p.accent2
   return extra ? h('.own', null, b, extra) : b
 }
-const same = p => { const c = clean(p); return Object.keys(DEFAULTS).every(k => ['size', 'compact', 'lite', 'away'].includes(k) || String(c[k]) === String(prefs[k])) }
+const same = p => { const c = clean(p); return Object.keys(DEFAULTS).every(k => ['size', 'compact', 'lite', 'away', 'panelwidth'].includes(k) || String(c[k]) === String(prefs[k])) }
 export const gallery = () => h('.looks', null, Object.entries(READY).map(([n, p]) => tile(n, p, {}, same(p) && !Object.keys(files).length)))
 
 const TABS = { themes: 'Themes', colors: 'Colors', back: 'Background', layout: 'Layout', shape: 'Shape and text', motion: 'Motion', sound: 'Sounds', code: 'Code' }
 let tab = 'themes'
 /** What each tab changes, for its Reset button. */
 const KEYS = {
-  colors: ['theme', 'accent', 'accent2', 'match', 'base', 'panel', 'ink', 'dark'], back: ['back', 'backblur', 'shade', 'glow', 'sticker', 'stickersize'], layout: ['hide', 'away', 'dock', 'sidewidth', 'cards', 'layout'],
+  colors: ['theme', 'accent', 'accent2', 'match', 'base', 'panel', 'ink', 'dark'], back: ['back', 'backblur', 'shade', 'glow', 'sticker', 'stickersize'], layout: ['hide', 'away', 'dock', 'sidewidth', 'panelwidth', 'cards', 'layout'],
   shape: ['frame', 'round', 'blur', 'solid', 'font', 'caps', 'size', 'compact'], motion: ['fx', 'fxcount', 'fxspeed', 'scan', 'hover', 'turn', 'spark', 'lite'], sound: ['sounds', 'soundvol'], code: ['css'],
 }
 const PAIRS = [['Coral', '#ff7a59', '#5ac8ff'], ['Rose', '#ff6b9d', '#ffc371'], ['Violet', '#a78bfa', '#f472b6'], ['Blue', '#6ea8ff', '#7ef0d4'], ['Teal', '#2dd4bf', '#a3e635'], ['Green', '#5ddb7f', '#ffe066'], ['Gold', '#f7c948', '#ff7a59'], ['White', '#f4f4f5', '#8b8b93']]
@@ -308,7 +308,7 @@ const BODY = {
     list('Theme', 'theme', 'Light or dark menus and lists'), slide('Darkness', 'dark'))],
   back: () => [group('back', 'Background', list('Behind everything', 'back'), file('image', ...PICTURES.image, 'Pictures, GIFs, and MP4 or WebM videos up to 60 MB. Videos play without sound'), ['cover', 'image'].includes(prefs.back) && !(prefs.back === 'image' && isVideo(files.image)) && slide('Blur', 'backblur'), ['cover', 'image'].includes(prefs.back) && slide('Dim', 'shade'), prefs.back === 'glow' && slide('Glow', 'glow')),
     group('sticker', 'Sticker', file('sticker', 'Sticker picture', PICTURES.sticker[1], 'A character or logo that stands above the player. A PNG or GIF without background looks best'), files.sticker && list('Movement', 'sticker'), files.sticker && slide('Height', 'stickersize', ' px'))],
-  layout: () => [group('layout', 'Layout', list('Home, DJ and stats', 'layout'), list('Player', 'dock'), slide('Sidebar width', 'sidewidth', ' px'), slide('Cover size', 'cards', ' px')),
+  layout: () => [group('layout', 'Layout', list('Home, DJ and stats', 'layout'), list('Player', 'dock'), slide('Sidebar width', 'sidewidth', ' px'), slide('Now playing width', 'panelwidth', ' px'), slide('Cover size', 'cards', ' px')),
     h('p.dim', null, 'Turn off what you don’t use. It stays off when you change themes.'),
     ...Object.entries(PARTS).map(([title, parts]) => group('hide', title, h('.parts', null, Object.entries(parts).map(([k, [name]]) => opt(name, null, flip(!hidden().has(k), on => change(on ? { hide: prefs.hide.filter(x => x !== k), away: prefs.away.filter(x => x !== k) } : { away: [...prefs.away, k] })))))))],
   shape: () => [group('shape', 'Shape', list('Panels', 'frame'), slide('Round corners', 'round'), slide('Solid panels', 'solid'), slide('Glass blur', 'blur', ' px')),

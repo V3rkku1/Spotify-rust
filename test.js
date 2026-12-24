@@ -290,6 +290,15 @@ function fake() {
     await q.evaluate(async () => { for (const x of ['#/library/playlists', '#/queue', '#/dj', '#/album/al1']) { location.hash = x; await new Promise(r => setTimeout(r, 30)) } }); await q.waitForSelector('.hero >> text=Paper Lanterns'); await q.waitForSelector('#page .track')
     await go(q, '#/theme/motion', '.opt'); await q.check('.opt:has-text("Simple effects") input'); await q.waitForSelector('#sky', { state: 'hidden' }); await q.close()
   })
+  await test('layout: rows move sideways, panels sized by dragging, dates in wide windows', async () => {
+    const q = await open(); await q.waitForSelector('.repeat .card'); const wide = s => q.$eval(s, e => e.offsetWidth)
+    assert(await q.isDisabled('[aria-label="Back: On repeat this month"]')); await q.click('[aria-label="More: On repeat this month"]'); await q.waitForFunction(() => document.querySelector('.repeat .row1').scrollLeft > 200); assert(await q.isEnabled('[aria-label="Back: On repeat this month"]'))
+    const drag = async (s, dx) => { const b = await q.locator(s + ' .grip').boundingBox(); await q.mouse.move(b.x + 4, 300); await q.mouse.down(); await q.mouse.move(b.x + 4 + dx, 300, { steps: 4 }); await q.mouse.up() }
+    await drag('#side', 60); assert.equal(await wide('#side'), 336); await drag('#panel', -70); assert.equal(await wide('#panel'), 370)
+    await q.reload(); await q.waitForSelector('.card'); assert.deepEqual([await wide('#side'), await wide('#panel')], [336, 370])
+    await drag('#side', -250); assert.equal(await wide('#side'), 72); await drag('#side', 200); assert.equal(await wide('#side'), 272); await q.dblclick('#panel .grip'); assert.equal(await wide('#panel'), 300)
+    await go(q, '#/playlist/p0', '#page .track'); await q.waitForSelector('#page .when', { state: 'attached' }); assert(await q.isHidden('#page .when >> nth=0')); await q.setViewportSize({ width: 1700, height: 900 }); await q.waitForSelector('#page .when >> text=2025'); await q.close()
+  })
   await test('customize: looks, darkness, sizes, saved for next time', async () => {
     await p.click('#customize'); await p.click('.looks >> text=Black'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Black')
     assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'color(srgb 0 0 0)')
