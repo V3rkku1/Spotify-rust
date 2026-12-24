@@ -107,6 +107,16 @@ function fake() {
     assert.equal(await p.textContent('#quality'), 'Lossless 24-bit')
     await shot(p, 'home')
   })
+  await test('jump back in: what plays now comes first, at once, even a playlist Spotify hides', async () => {
+    const tiles = () => p.evaluate(() => [...document.querySelectorAll('.recent .card')].map(c => [c.querySelector('a').hash, c.querySelector('b').textContent]))
+    const from = context => p.evaluate(context => fire('player', { type: 'context_changed', context }), context), first = h => p.waitForFunction(h => document.querySelector('.recent .card a')?.hash === h, h)
+    await first('#/playlist/p0')
+    await from({ uri: 'spotify:playlist:mix', entity_type: 'playlist', decorations: { identity: { name: 'Daily Mix 1' } } }); await first('#/playlist/mix')
+    assert.deepEqual((await tiles()).slice(0, 3), [['#/playlist/mix', 'Daily Mix 1'], ['#/playlist/p0', 'Rainy commute'], ['#/playlist/p1', 'Kitchen loud']])
+    await from({ uri: 'spotify:album:al9' }); await first('#/album/al9'); await from({ uri: 'spotify:playlist:p1' }); await first('#/playlist/p1')
+    assert.deepEqual((await tiles()).map(t => t[0]).slice(0, 4), ['#/playlist/p1', '#/album/al9', '#/playlist/mix', '#/playlist/p0'])
+    await from({ uri: 'spotify:playlist:p0' })
+  })
   await test('local controls go to Soloist', async () => {
     for (const [sel, cmd] of [['#play', 'pause'], ['#next', 'skip_next'], ['#shuffle', 'set_shuffle'], ['#repeat', 'set_repeat_track']]) { await p.click(sel); assert.equal((await last(p, 'player_send'))[1].cmd.command, cmd) }
     await p.keyboard.press('Control+ArrowLeft')

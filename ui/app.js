@@ -3,7 +3,7 @@ import './glass.js'
 import { lyricsPage } from './lyrics.js'
 import { look, loadTheme, themePage, turnPage, gallery, opt, group, flip, choose } from './theme.js'
 import { djPage, djName } from './dj.js'
-import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices } from './player.js'
+import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices, played } from './player.js'
 
 let me = {}
 const page = $('#page')
@@ -83,7 +83,7 @@ addEventListener('playing', () => page.querySelectorAll('.track[data-uri]').forE
 function subtitle(x) {
   switch (x.type) {
     case 'album': return [x.release_date?.slice(0, 4), x.artists?.map(a => a.name).join(', ')].filter(Boolean).join(' · ')
-    case 'playlist': return `By ${x.owner?.display_name ?? 'unknown'}`
+    case 'playlist': return x.owner ? `By ${x.owner.display_name ?? 'unknown'}` : 'Playlist'
     case 'artist': return 'Artist'
     case 'audiobook': return x.authors?.map(a => a.name).join(', ') ?? 'Audiobook'
     case 'show': return x.publisher ?? 'Podcast'
@@ -172,15 +172,16 @@ const PAGES = {
       recall('/me/player/recently-played?limit=50', 2), recall('/me/playlists?limit=50'), recall('/me/top/artists?limit=10&time_range=short_term', 60),
       recall('/me/top/tracks?limit=10&time_range=short_term', 60), recall('/search?q=tag:new&type=album&limit=10', 60)])
     const val = (r, f) => r.status === 'fulfilled' ? f(r.value) ?? [] : []
-    // What was played from: the playlist, or else the song's album. Spotify hides its own playlists from apps; those show the album too.
-    const from = new Map()
-    for (const { track, context: c } of val(recent, r => r.items)) {
-      const list = c?.type === 'playlist' && c.uri, key = list || track.album?.uri
-      if (key && !from.has(key)) from.set(key, { list, album: track.album })
+    // What was played from: the playlist, or else the song's album. Kaiku's own record comes on top of Spotify's, which is late.
+    const mine = val(lists, r => r.items), from = new Map()
+    for (const { uri, at, album, ...known } of [...played(), ...val(recent, r => r.items).map(({ track, context: c, played_at }) => ({ uri: c?.type === 'playlist' ? c.uri : track.album?.uri, album: track.album, at: Date.parse(played_at) }))].sort((a, b) => b.at - a.at)) {
+      if (uri) from.set(uri, { album, ...known, ...from.get(uri) })
     }
-    const mine = val(lists, r => r.items)
-    const jump = await Promise.all([...from.values()].slice(0, 6).map(({ list, album }) => !list ? album
-      : mine.find(p => p?.uri === list) ?? recall(`/playlists/${idOf(list)}?fields=id,uri,type,name,images,owner`, 1440).catch(() => album)))
+    const jump = await Promise.all([...from].slice(0, 6).map(([uri, { album, name, images }]) => {
+      if (album?.uri === uri) return album
+      if (uri.startsWith('spotify:album:')) return recall(`/albums/${idOf(uri)}`, 1440).catch(() => null)
+      return mine.find(p => p?.uri === uri) ?? recall(`/playlists/${idOf(uri)}?fields=id,uri,type,name,images,owner`, 1440).catch(() => name ? { type: 'playlist', uri, name, images } : album)
+    }))
     const recents = new Map(jump.filter(Boolean).map(x => [x.uri, x]))
     if ([recent, lists, artists, tracks, fresh].every(r => r.status === 'rejected')) throw recent.reason
     return [h('h1.hello', null, `${hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}${me.display_name ? `, ${me.display_name}` : ''}`),

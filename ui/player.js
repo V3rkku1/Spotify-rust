@@ -75,13 +75,14 @@ listen('player', ({ payload: e }) => {
       restore = false
       setItem(e.item?.uri ? norm(e.item) : null)
       setPos(e.position)
+      source = e.context
       Object.assign(S, { playing: e.status === 'playing' || e.status === 'buffering', context: e.context?.uri, volume: settled() ? e.volume : S.volume, shuffle: e.options.shuffle, repeat: e.options.repeat, quality: e.audio_quality, device: engine.name })
       break
     case 'track_changed': if (S.local) setItem(norm(e.item)); break
     case 'playback_changed': if (S.local) S.playing = e.status === 'playing' || e.status === 'buffering'; break
     case 'position_sync': if (S.local) setPos(e.position); break
     case 'volume_changed': if (S.local && settled()) S.volume = e.volume; break
-    case 'context_changed': if (S.local) S.context = e.context?.uri; break
+    case 'context_changed': if (S.local) { source = e.context; S.context = e.context?.uri } break
     case 'options_changed': if (S.local) { S.shuffle = e.options.shuffle; S.repeat = e.options.repeat } break
     case 'queue_changed': if (S.local) S.queue = e.upcoming.map(q => ({ ...norm(q.item), source: q.source })); break
     case 'error': toast(e.message); break
@@ -115,15 +116,25 @@ export async function poll() {
 let signedIn = false
 export function setSignedIn(v) {
   signedIn = v
-  if (!v) return localStorage.removeItem('last')
+  if (!v) return ['last', 'played'].forEach(k => localStorage.removeItem(k))
   if (!S.item && localStorage.last) {
     const { item, context, pos } = JSON.parse(localStorage.last)
     setItem(item); Object.assign(S, { context, pos, speed: 0 }); changed()
   }
   poll()
 }
+/** Playlists and albums played lately, newest first. Spotify reports them late, and hides its own playlists. */
+export const played = () => JSON.parse(localStorage.played ?? '[]')
+let source // what Soloist says about the playlist or album: the only place that names Spotify's own
+function keepPlayed() {
+  const uri = S.context
+  if (!signedIn || !S.playing || !PLACES.test(uri)) return
+  const old = played(), { name, images } = source?.uri === uri && source.decorations?.identity ? norm(source) : old.find(p => p.uri === uri) ?? {}
+  try { localStorage.played = JSON.stringify([{ uri, name, images, at: Date.now() }, ...old.filter(p => p.uri !== uri)].slice(0, 6)) } catch {}
+  if (old[0]?.uri !== uri) dispatchEvent(new Event('fresh'))
+}
 /** Remembers the song and place, so Play goes on from there after a restart. */
-const keepPlace = () => { if (S.item && signedIn) try { localStorage.last = JSON.stringify({ item: S.item, context: S.context, pos: position() }) } catch {} }
+const keepPlace = () => { keepPlayed(); if (S.item && signedIn) try { localStorage.last = JSON.stringify({ item: S.item, context: S.context, pos: position() }) } catch {} }
 addEventListener('playing', keepPlace)
 setInterval(() => { if (S.playing) keepPlace() }, 5000)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll() })
