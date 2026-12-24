@@ -10,6 +10,7 @@ const page = $('#page')
 const enc = encodeURIComponent
 const link = uri => `https://open.spotify.com/${uri.split(':').slice(1).join('/')}`
 const canEdit = p => p.owner?.id === me.id || p.collaborative
+const day = d => d?.length === 10 ? new Date(d).toLocaleDateString([], { dateStyle: 'medium', timeZone: 'UTC' }) : d // some only have a year
 const chunks = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n))
 const wait = () => h('.ghosts', { role: 'status', ariaLabel: 'Loading' }, Array.from({ length: 7 }, () => h('i')))
 
@@ -55,7 +56,10 @@ async function addInto({ id, name }, uris) {
 }
 async function addTo(uris) {
   const lists = (await myPlaylists()).filter(canEdit)
-  dialog('Add to playlist', h('button.quiet', { onclick: act(() => editPlaylist(null, id => putSongs(id, uris))) }, 'New playlist…'), h('.bar', null, lists.map(p => h('button.quiet', { onclick: act(() => { $('#dlg').close(); return addInto(p, uris) }) }, p.name))))
+  const line = (cover, name, note, fn) => h('button.item', { onclick: act(fn) }, cover, h('div', null, h('b', null, name), note && h('p', null, note)))
+  const box = h('.pickone', null, line(pic(null, 44, 'add'), 'New playlist…', '', () => editPlaylist(null, id => putSongs(id, uris))),
+    lists.map(p => line(pic(p.images, 44), p.name, p.items?.total == null ? '' : plural(p.items.total, 'song'), () => { $('#dlg').close(); return addInto(p, uris) })))
+  dialog('Add to playlist', lists.length > 8 && h('input', { type: 'search', placeholder: 'Find a playlist', ariaLabel: 'Find a playlist', oninput: e => { for (const b of box.children) b.hidden = !b.textContent.toLowerCase().includes(e.target.value.toLowerCase()) } }), box)
 }
 const share = uri => [
   ['Copy link', async () => { await navigator.clipboard.writeText(link(uri)); toast('Link copied') }],
@@ -340,7 +344,11 @@ const PAGES = {
   async search(type, q) {
     const TYPES = { track: 'Songs', artist: 'Artists', album: 'Albums', playlist: 'Playlists', show: 'Podcasts', episode: 'Episodes', audiobook: 'Audiobooks' }
     if (!q) return [h('h1', null, 'Find something'), searches().length > 0 && h('section', null, h('h2', null, 'Recent searches', h('a', { href: '#/search', onclick: e => { e.preventDefault(); localStorage.removeItem('searches'); hint(); route() } }, 'Clear')), h('.bar', null, searches().map(x => h('a.chip', { href: `#/search/all/${enc(x)}` }, x)))),
-      h('h2', null, 'Browse by genre'), h('.bar', null, ['pop', 'rock', 'hip hop', 'electronic', 'metal', 'indie', 'r&b', 'jazz', 'classical', 'folk', 'punk', 'soul', 'house', 'techno', 'ambient', 'country', 'latin', 'k-pop', 'reggae', 'blues'].map(g => h('a.chip', { href: `#/search/all/${enc(`genre:"${g}"`)}` }, g)))]
+      h('h2', null, 'Browse by genre'), h('.genres', null, ['pop', 'rock', 'hip hop', 'electronic', 'metal', 'indie', 'r&b', 'jazz', 'classical', 'folk', 'punk', 'soul', 'house', 'techno', 'ambient', 'country', 'latin', 'k-pop', 'reggae', 'blues'].map((g, i) => {
+      const a = h('a', { href: `#/search/all/${enc(`genre:"${g}"`)}` }, g)
+      a.style.setProperty('--hue', i * 47)
+      return a
+    }))]
     const chips = h('.bar', null, Object.entries({ all: 'All', ...TYPES }).map(([k, v]) => h('a.chip', { href: `#/search/${k}/${enc(q)}`, 'aria-current': k === type ? 'page' : null }, v)))
     const songs = (items, start = 0) => { const t = items.map(norm); return rows(t, start, { each: (_, i) => ({ onplay: () => play({ uris: t.slice(i - start).map(x => x.uri) }) }) }) }
     if (type !== 'all') {
@@ -352,8 +360,8 @@ const PAGES = {
     const tracks = r.tracks?.items.filter(Boolean) ?? []
     hint([...r.artists?.items ?? [], ...tracks].filter(Boolean).map(x => x.name))
     if (!Object.keys(TYPES).some(k => r[k + 's']?.items.length)) return [chips, empty(`No results for “${q}”.`)]
-    return [chips, best && best.type !== 'track' && h('section', null, h('h2', null, 'Best match'), grid([best])),
-      tracks.length > 0 && h('section', null, h('h2', null, 'Songs', h('a', { href: `#/search/track/${enc(q)}` }, 'See all')), await songs(tracks.slice(0, 5))),
+    return [chips, h('.top', null, best && best.type !== 'track' && h('section', null, h('h2', null, 'Best match'), card(best)),
+      tracks.length > 0 && h('section', null, h('h2', null, 'Songs', h('a', { href: `#/search/track/${enc(q)}` }, 'See all')), await songs(tracks.slice(0, 5)))),
       ...Object.entries(TYPES).slice(1).map(([k, v]) => section(v, r[k + 's']?.items.filter(Boolean) ?? [], `#/search/${k}/${enc(q)}`))]
   },
 
@@ -363,20 +371,27 @@ const PAGES = {
       shows: ['Podcasts', '/me/shows?limit=50', i => i.show], episodes: ['Episodes'], audiobooks: ['Audiobooks', '/me/audiobooks?limit=50', i => i.audiobook ?? i],
     }
     const chips = Object.entries(TABS).map(([k, v]) => h('a.chip', { href: `#/library/${k}`, 'aria-current': k === tab ? 'page' : null }, v[0]))
+    const all = []
     let list, extra
     if (tab === 'tracks' || tab === 'episodes') {
-      const key = tab === 'tracks' ? 'track' : 'episode', all = []
+      const key = tab === 'tracks' ? 'track' : 'episode'
       list = pager(h('div'), `/me/${tab}?limit=50`, r => r, (items, n) => {
         const t = items.map(i => ({ ...norm(i[key]), added: i.added_at }))
         all.push(...t)
         return t.map((x, i) => row(x, n + i + 1, { onplay: () => list.sorted ? fromHere(list, x) : play({ uris: all.slice(n + i).map(y => y.uri), shuffle: false }), heart: saveButton(x.uri, true) }))
       })
       list.removeSongs = uris => saveAll(uris, false)
-      extra = [tab === 'tracks' && h('button.solid', { onclick: act(shuffleLiked) }, icon('shuffle'), 'Shuffle liked songs'), sorter(list)]
+      extra = sorter(list)
     } else {
       const [, path, open = i => i] = TABS[tab]
       list = pager(h('.grid'), path, r => r.artists ?? r, items => items.map(i => card(open(i))))
       if (tab === 'playlists') extra = h('button.solid', { onclick: () => editPlaylist() }, 'New playlist')
+    }
+    if (tab === 'tracks') {
+      const { total } = await get('/me/tracks?limit=50'), head = hero({ name: 'Liked songs' }, 'Your library', plural(total, 'song'))
+      head.classList.add('liked'); head.style.setProperty('--tint', '#8b4bd8'); head.querySelector('.pic').replaceChildren(icon('heart', true))
+      const go = act(() => { if (!total) throw new Error('No liked songs yet.'); return play({ uris: (list.sorted || all).map(t => t.uri), shuffle: false }) })
+      return [head, h('.bar.stick', null, h('button.solid', { onclick: go }, icon('play', true), 'Play'), h('b', null, 'Liked songs'), h('button.quiet', { onclick: act(shuffleLiked) }, icon('shuffle'), 'Shuffle'), sorter(list), filter(list)), list]
     }
     return [h('h1', null, 'Library'), h('.bar', null, [chips, extra, filter(list)].flat()), list]
   },
@@ -387,7 +402,8 @@ const PAGES = {
     const a = await get(`/albums/${id}`)
     const total = a.tracks.items.reduce((s, t) => s + t.duration_ms, 0)
     const list = pager(h('div'), songs, r => r, (items, n) => rows(items.map(t => ({ ...norm(t), images: a.images })), n, { album: false, each: (t, i) => ({ onplay: () => play({ context: a.uri, offset: { position: i } }) }) }))
-    return [hero(a, { single: 'Single', compilation: 'Compilation' }[a.album_type] ?? 'Album', [a.artists.flatMap((x, i) => [i ? ', ' : '', h('a', { href: hrefOf(x.uri) }, x.name)]), ` · ${a.release_date} · ${plural(a.total_tracks, 'track')}${a.tracks.next ? '' : ` · ${time(total)}`}`].flat()),
+    list.classList.add('onecover')
+    return [hero(a, { single: 'Single', compilation: 'Compilation' }[a.album_type] ?? 'Album', [a.artists.flatMap((x, i) => [i ? ', ' : '', h('a', { href: hrefOf(x.uri) }, x.name)]), ` · ${day(a.release_date)} · ${plural(a.total_tracks, 'track')}${a.tracks.next ? '' : ` · ${time(total)}`}`].flat()),
       playButtons(a, [saveButton(a.uri, saved([a.uri]).then(r => r[0]), ['Save', 'Saved']), moreButton(a)]), list,
       h('p.dim', null, [a.label, ...(a.copyrights ?? []).map(c => c.text)].filter(Boolean).join(' · '))]
   },
@@ -452,7 +468,7 @@ const PAGES = {
   },
   async episode(id) {
     const e = await get(`/episodes/${id}`)
-    return [hero(e, 'Episode', [h('a', { href: hrefOf(e.show.uri) }, e.show.name), ` · ${e.release_date} · ${time(e.duration_ms)}`]),
+    return [hero(e, 'Episode', [h('a', { href: hrefOf(e.show.uri) }, e.show.name), ` · ${day(e.release_date)} · ${time(e.duration_ms)}`]),
       h('.bar', null, h('button.solid', { onclick: act(() => play({ uris: [e.uri] })) }, icon('play', true), 'Play'), saveButton(e.uri, saved([e.uri]).then(r => r[0]), ['Save', 'Saved']), moreButton(e)), h('p', null, e.description)]
   },
   async track(id) {

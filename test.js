@@ -246,6 +246,7 @@ function fake() {
   await test('artist, library, stats, queue', async () => {
     await go(p, '#/artist/ar0', 'text=Singles and EPs'); await shot(p, 'artist')
     for (const t of ['tracks', 'albums']) await go(p, '#/library/' + t, t == 'tracks' ? '#page .track' : '.card')
+    await go(p, '#/library/tracks', '.hero >> text=120 songs'); await p.waitForSelector('#page .track'); await p.click('.stick .solid'); await p.waitForFunction(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))?.[1].body?.uris?.[0] === 'spotify:track:t0')
     await p.click('#places >> text=Your stats'); await p.waitForSelector('text=Top artists')
     assert.equal(await p.locator('#places a[aria-current]').textContent(), 'Your stats')
     await go(p, '#/queue', 'text=Up next'); assert.equal(await p.locator('#page .track').count(), 5)
