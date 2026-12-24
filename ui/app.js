@@ -1,7 +1,7 @@
 import { $, h, icon, toast, act, api, get, recall, write, forget, invoke, throttle, norm, pic, time, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
 import './glass.js'
 import { lyricsPage } from './lyrics.js'
-import { look, loadTheme, themePage, turnPage, gallery, opt, group, flip, choose } from './theme.js'
+import { prefs, look, loadTheme, themePage, turnPage, gallery, opt, group, flip, choose } from './theme.js'
 import { djPage, djName } from './dj.js'
 import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices, played } from './player.js'
 
@@ -183,6 +183,8 @@ const PAGES = {
       return mine.find(p => p?.uri === uri) ?? recall(`/playlists/${idOf(uri)}?fields=id,uri,type,name,images,owner`, 1440).catch(() => name ? { type: 'playlist', uri, name, images } : album)
     }))
     const recents = new Map(jump.filter(Boolean).map(x => [x.uri, x]))
+    // Only these six are kept for next time, or storage fills up.
+    for (const k of Object.keys(localStorage)) if (/^page:\/(albums|playlists)\//.test(k) && ![...from.keys()].slice(0, 6).some(uri => k.includes(idOf(uri)))) localStorage.removeItem(k)
     if ([recent, lists, artists, tracks, fresh].every(r => r.status === 'rejected')) throw recent.reason
     return [h('h1.hello', null, `${hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}${me.display_name ? `, ${me.display_name}` : ''}`),
       recents.size > 0 && h('section.recent', null, h('h2', null, 'Jump back in', h('a', { href: '#/stats/recent' }, 'See all')), h('.tiles', null, [...recents.values()].map(card))),
@@ -318,12 +320,20 @@ const PAGES = {
   async queue() {
     await loadQueue()
     const box = h('div')
-    const draw = () => box.replaceChildren(...S.queue.length ? S.queue.map((t, i) => row(t, i + 1, { onplay: () => play({ uris: S.queue.slice(i).map(x => x.uri) }) })) : [empty('The queue is empty. Right-click a track to add it.')])
+    let shown
+    const draw = () => {
+      // Rebuilding on every event would lose the row under the mouse.
+      const now = [S.item, ...S.queue].map(t => t?.uri).join()
+      if (shown === now) return
+      shown = now
+      box.replaceChildren(...S.item ? [h('h2', null, 'Now playing'), row(S.item, '', { onplay: toggle })] : [], h('h2', null, 'Up next'),
+        ...S.queue.length ? S.queue.map((t, i) => row(t, i + 1, { onplay: () => play({ uris: S.queue.slice(i).map(x => x.uri) }) })) : [empty('The queue is empty. Right-click a track to add it.')])
+    }
     draw()
     const on = () => box.isConnected || !box.dataset.shown ? draw() : removeEventListener('playing', on)
     addEventListener('playing', on)
     queueMicrotask(() => { box.dataset.shown = 1 })
-    return [h('h1', null, 'Queue'), S.item && h('section', null, h('h2', null, 'Now playing'), row(S.item, '', { onplay: toggle })), h('h2', null, 'Up next'), box]
+    return [h('h1', null, 'Queue'), box]
   },
 
   async stats(range = 'short_term') {
@@ -501,20 +511,29 @@ PAGES.settings = async () => {
     page.querySelectorAll('.opt').forEach(o => { o.hidden = !(o.textContent + o.closest('section').firstChild.textContent).toLowerCase().includes(q) })
   } })
   const button = (text, fn) => h('button.quiet', { onclick: act(fn) }, text)
-  const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the track': 'L', 'Full-screen player': 'F', Lyrics: 'Y', 'Shrink the library': 'Ctrl + B', 'Standard look': 'Ctrl + Shift + R', Search: 'Ctrl + K' }
-  return [h('.settings', null, h('.bar', null, h('h1', null, 'Settings'), find),
-    group('account', 'Account', opt(me.display_name ?? 'Signed in', 'Spotify Premium account', button('Sign out', async () => { await invoke('logout'); forget(true); setSignedIn(false); await setup() }))),
-    group('look', 'Look', opt('Theme maker', 'Themes, colors, backgrounds, fonts, motion and sounds', button('Open', () => { location.hash = '#/theme/themes' })), opt('Hide parts', 'Choose what the sidebar, player and Home show', button('Choose', () => { location.hash = '#/theme/layout' })), opt('Background', 'Your own picture, GIF or video behind the app', button('Change', () => { location.hash = '#/theme/back' }))),
-    group('layout', 'Layout', opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)), opt('Show the now playing panel', null, flip(!document.body.classList.contains('solo'), on => panel(!on)))),
+  const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the song': 'L', 'Add the song to a playlist': 'P', Equalizer: 'E', 'Full-screen player': 'F', Lyrics: 'Y', 'Shrink the library': 'Ctrl + B', 'Standard look': 'Ctrl + Shift + R', Search: 'Ctrl + K' }
+  eq = s.eq
+  const names = Object.keys(curves()), nameNow = curveName()
+  const preset = choose({ ...!nameNow && { '': 'My own mix' }, ...Object.fromEntries(names.map(n => [n, n])) }, nameNow ?? '', act(async n => { if (n) { await setEq({ on: true, gains: [...curves()[n]] }); power.checked = true } }), 'Preset')
+  const power = flip(eq.on, act(on => setEq({ ...eq, on })))
+  power.ariaLabel = 'Equalizer'
+  const sections = [
     group('sound', 'Sound',
       h('.opt', null, h('span', null, 'Sound on this computer', state), h('span.bar', null, s.key && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),
+      s.eq_ready && opt('Equalizer', s.exclusive ? 'No effect while exclusive audio output is on' : 'Pick a preset, or make your own', h('span.bar', null, preset, button('Adjust', equalizer), power)),
       opt('Volume levelling', 'Plays every track at a similar loudness', choose({ auto: 'Keep current', off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' }, normalization, v => { normalization = v; options() })),
-      opt('Equalizer', '10 bands and presets', button('Open', equalizer)),
-      opt('Exclusive audio output', 'Other apps go silent while music plays', flip(exclusive, v => { exclusive = v; options() }))),
+      opt('Exclusive audio output', 'Other apps go silent while music plays. The equalizer has no effect', flip(exclusive, v => { exclusive = v; options() }))),
+    group('look', 'Look', h('.opt.wide', null, h('span', null, 'Theme', h('small', null, 'Click one to use it')), gallery()),
+      opt('Simple effects', 'No blur or animation. Uses the least power', flip(prefs.lite, on => look({ lite: on }))), opt('Compact lists', 'More songs on the screen', flip(prefs.compact, on => look({ compact: on }))),
+      opt('Make your own theme', 'Colors, backgrounds, fonts, motion and sounds', button('Open', () => { location.hash = '#/theme/colors' })), opt('Background', 'Your own picture, GIF or video behind the app', button('Change', () => { location.hash = '#/theme/back' }))),
+    group('layout', 'Layout', opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)), opt('Show the now playing panel', null, flip(!document.body.classList.contains('solo'), on => panel(!on))), opt('Hide parts', 'Choose what the sidebar, player and Home show', button('Choose', () => { location.hash = '#/theme/layout' }))),
     group('app', 'App',
       s.os !== 'linux' && opt('Keep playing when the window closes', 'Kaiku stays in the tray', flip(s.tray, act(on => invoke('set_tray', { on })))),
-      opt('Updates', `You have version ${s.version}. Checked at start and every 6 hours`, button('Check now', () => lookForUpdate(true)))),
-    group('keys', 'Keyboard shortcuts', ...Object.entries(keys).map(([what, key]) => opt(what, null, h('kbd', null, key)))),
+      opt('Updates', `You have version ${s.version}. Checked at start and every 6 hours`, button('Check now', () => lookForUpdate(true))),
+      opt(me.display_name ?? 'Signed in', 'Your Spotify account', button('Sign out', async () => { await invoke('logout'); forget(true); setSignedIn(false); await setup() }))),
+    group('keys', 'Keyboard shortcuts', h('.keys', null, Object.entries(keys).map(([what, key]) => opt(what, null, h('kbd', null, key)))))]
+  return [h('.settings.cards', null, h('header', null, h('.bar', null, h('h1', null, 'Settings'), find),
+    h('.bar', { role: 'group', ariaLabel: 'Go to' }, sections.map(x => h('button.chip', { onclick: () => { find.value = ''; find.oninput(); x.scrollIntoView({ behavior: prefs.lite || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }) } }, x.firstChild.textContent)))), sections,
     h('p.dim', null, 'Music, artwork and metadata provided by Spotify. Kaiku is not made or endorsed by Spotify.'))]
 }
 
@@ -522,33 +541,61 @@ PAGES.settings = async () => {
 const HZ = ['32', '64', '125', '250', '500', '1k', '2k', '4k', '8k', '16k']
 const CURVES = {
   Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 'More bass': [6, 5, 4, 2, 0, 0, 0, 0, 0, 0], 'More treble': [0, 0, 0, 0, 0, 0, 2, 4, 5, 6], 'Clear voice': [-4, -3, -1, 1, 3, 4, 4, 2, 0, -1],
-  Lively: [5, 4, 2, 0, -1, -1, 0, 2, 4, 5], Warm: [3, 3, 3, 2, 1, 0, -1, -2, -3, -3], 'Small speakers': [-6, -2, 3, 4, 2, 0, 1, 2, 2, 1], 'Late night': [-5, -4, -2, 0, 1, 2, 1, 0, -2, -3],
+  Lively: [5, 4, 2, 0, -1, -1, 0, 2, 4, 5], Warm: [3, 3, 3, 2, 1, 0, -1, -2, -3, -3], Rock: [4, 3, 2, 0, -1, 0, 2, 3, 3, 3], Pop: [-1, 1, 2, 2, 0, 1, 2, 2, 2, 1], Electronic: [6, 5, 2, 0, -2, 0, 1, 2, 4, 5],
+  'Hip hop': [6, 5, 3, 2, -1, -1, 1, 0, 2, 3], Acoustic: [2, 2, 2, 1, 1, 1, 2, 3, 2, 1], 'Small speakers': [-6, -2, 3, 4, 2, 0, 1, 2, 2, 1], 'Late night': [-5, -4, -2, 0, 1, 2, 1, 0, -2, -3],
 }
+let eq = { on: false, gains: CURVES.Flat }
+const ownCurves = () => JSON.parse(localStorage.curves ?? '{}'), curves = () => ({ ...CURVES, ...ownCurves() })
+const curveName = () => Object.entries(curves()).find(([, c]) => c.join() === eq.gains.join())?.[0]
+const showEq = () => $('#equalizer').classList.toggle('on', eq.on)
+/** `save` is off while a slider still moves. */
+const setEq = (next, save = true) => { eq = next; showEq(); return invoke('set_eq', { eq, save }) }
 async function equalizer() {
   const s = await invoke('status')
   if (!s.eq_ready) return dialog('Equalizer', h('p', null, 'The equalizer only works on Windows.'))
-  let eq = s.eq
-  const save = act(() => invoke('set_eq', { eq, save: true })), live = throttle(40, act(() => invoke('set_eq', { eq, save: false })))
-  const on = h('input', { type: 'checkbox', checked: eq.on, onchange: () => { eq = { ...eq, on: on.checked }; save() } })
+  eq = s.eq
+  const save = act(() => setEq(eq)), live = throttle(40, act(() => setEq(eq, false)))
+  const on = flip(eq.on, v => { eq = { ...eq, on: v }; box.classList.toggle('idle', !v); save() })
+  on.ariaLabel = 'Equalizer on'
   // A line through the slider knobs. Each piece levels out at its band, so it never swings past one.
   const NS = 'http://www.w3.org/2000/svg', curve = document.createElementNS(NS, 'svg'), line = document.createElementNS(NS, 'path')
   curve.setAttribute('viewBox', '0 0 100 24'); curve.setAttribute('preserveAspectRatio', 'none'); curve.append(line)
-  const trace = () => line.setAttribute('d', eq.gains.reduce((d, g, i, all) => d + (i ? `C${10 * i} ${12 - all[i - 1]} ${10 * i} ${12 - g} ${10 * i + 5} ${12 - g}` : `M5 ${12 - g}`), ''))
-  trace()
   const sign = g => (g > 0 ? '+' : '') + g
   const bands = HZ.map((hz, i) => {
-    const out = h('output', null, sign(eq.gains[i]))
-    const r = h('input', { type: 'range', min: -12, max: 12, step: 1, value: eq.gains[i], ariaLabel: `${hz} Hz`, oninput: () => { eq.gains[i] = +r.value; out.textContent = sign(+r.value); trace(); on.checked = eq.on = true; live() }, onchange: save, title: 'Double-click for 0', ondblclick: () => { r.value = 0; r.oninput(); save() } })
+    const out = h('output'), r = h('input', { type: 'range', min: -12, max: 12, step: 1, ariaLabel: `${hz} Hz`, title: 'Double-click for 0', onchange: save, oninput: () => { eq = { on: true, gains: eq.gains.with(i, +r.value) }; show(); live() }, ondblclick: () => { r.value = 0; r.oninput(); save() } })
     return { el: h('label', null, out, r, hz), set: g => { r.value = g; out.textContent = sign(g) } }
   })
-  dialog('Equalizer', h('label.check', null, on, 'On'), h('.bar', null, Object.entries(CURVES).map(([name, c]) => h('button.chip', { onclick: () => { eq = { on: true, gains: [...c] }; on.checked = true; bands.forEach((b, i) => b.set(c[i])); trace(); save() } }, name))),
-    h('div', { id: 'bands' }, curve, bands.map(b => b.el)), h('p.dim', null, s.exclusive ? 'Exclusive audio output is on, so the equalizer has no effect. Turn it off in Settings.' : 'Built in, and only for music played by Kaiku on this computer. Boosting turns the other bands down a little, so nothing distorts.'),
-    h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Done')))
+  const box = h('div', { id: 'bands' }, curve, bands.map(b => b.el)), chips = h('.bar'), extra = h('.bar')
+  const show = () => {
+    const name = curveName()
+    on.checked = eq.on; box.classList.toggle('idle', !eq.on)
+    bands.forEach((b, i) => b.set(eq.gains[i]))
+    line.setAttribute('d', eq.gains.reduce((d, g, i, all) => d + (i ? `C${10 * i} ${12 - all[i - 1]} ${10 * i} ${12 - g} ${10 * i + 5} ${12 - g}` : `M5 ${12 - g}`), ''))
+    for (const c of chips.children) c.ariaPressed = c.textContent === name
+    extra.replaceChildren(h('button.solid', { onclick: () => $('#dlg').close() }, 'Done'),
+      ...name ? Object.hasOwn(ownCurves(), name) ? [h('button.quiet', { onclick: () => { const { [name]: _, ...rest } = ownCurves(); localStorage.curves = JSON.stringify(rest); list() } }, `Delete “${name}”`)] : []
+        : [h('form.bar', { onsubmit: e => { e.preventDefault(); const n = field.value.trim(); if (Object.hasOwn(CURVES, n)) return toast('That name is taken.'); localStorage.curves = JSON.stringify({ ...ownCurves(), [n]: eq.gains }); list() } }, field, h('button.quiet', null, 'Save preset'))])
+  }
+  const field = h('input', { placeholder: 'Name your preset', ariaLabel: 'Preset name', required: true, maxLength: 24 })
+  const list = () => { chips.replaceChildren(...Object.entries(curves()).map(([name, c]) => h('button.chip', { onclick: () => { eq = { on: true, gains: [...c] }; show(); save() } }, name))); show() }
+  list()
+  // Settings shows the same switch and preset.
+  $('#dlg').onclose = () => { $('#dlg').onclose = null; if (location.hash.startsWith('#/settings')) route() }
+  dialog('Equalizer', h('label.check', null, on, 'On'), chips, box,
+    s.exclusive ? h('.opt', null, h('span', null, 'Exclusive audio output is on, so the equalizer has no effect.'), h('button.quiet', { onclick: act(async () => { await invoke('player_options', { normalization: s.normalization, exclusive: false }); equalizer() }) }, 'Turn it off'))
+      : h('p.dim', null, 'Only for music played by Kaiku on this computer. Boosting turns the other bands down a little, so nothing distorts.'), extra)
 }
 
 // ---- library sidebar
 const KINDS = { playlists: ['Playlists', '/me/playlists?limit=50'], albums: ['Albums', '/me/albums?limit=50', i => i.album], artists: ['Artists', '/me/following?type=artist&limit=50'], shows: ['Podcasts', '/me/shows?limit=50', i => i.show] }
 let kind = 'playlists'
+/** The cover plays, the rest of the row opens. Shrunk to icons, the cover opens too. */
+function quick(el, name, fn) {
+  const p = el.querySelector('.pic')
+  p.append(icon('play', true)); p.lastChild.classList.add('quick'); p.title = `Play ${name}`
+  p.onclick = e => { if (!document.body.classList.contains('rail')) { e.preventDefault(); act(fn)() } }
+  return el
+}
 async function shelf() {
   const mine = kind, [, path, open = i => i] = KINDS[mine]
   $('#kinds').replaceChildren(...Object.entries(KINDS).map(([k, v]) => h('button.chip', { ariaPressed: k === mine, onclick: () => { kind = k; shelf() } }, v[0])))
@@ -556,10 +603,11 @@ async function shelf() {
     const r = await get(path), list = r.artists ?? r
     if (mine !== kind) return
     $('#shelf').replaceChildren(
-      ...mine === 'playlists' ? [h('a.item.liked', { href: '#/library/tracks' }, pic(null, 44, 'heart'), h('div', null, h('b', null, 'Liked songs'), h('p', null, 'Your saved tracks')))] : [],
+      ...mine === 'playlists' ? [quick(h('a.item.liked', { href: '#/library/tracks' }, pic(null, 44, 'heart'), h('div', null, h('b', null, 'Liked songs'), h('p', null, 'Your saved tracks'))), 'Liked songs, shuffled', shuffleLiked)] : [],
       ...list.items.filter(Boolean).map(open).map(x => {
         const el = h(x.type === 'artist' ? 'a.item.round' : 'a.item', { href: hrefOf(x.uri), title: x.name, ondblclick: act(() => play({ context: x.uri })) }, pic(x.images, 44), h('div', null, h('b', null, x.name), h('p', null, subtitle(x))))
         el.dataset.uri = x.uri
+        quick(el, x.name, () => play({ context: x.uri }))
         if (x.type === 'playlist' && canEdit(x)) {
           el.ondragover = e => { if (/^spotify:(track|episode):/.test(dragged)) { e.preventDefault(); el.classList.add('drop') } }
           el.ondragleave = () => el.classList.remove('drop')
@@ -637,7 +685,7 @@ $('#q').oninput = e => {
 $('#q').onkeydown = e => { if (e.key === 'Enter') $('#q').oninput() }
 // Every icon button says what it does.
 addEventListener('pointerover', e => { const b = e.target.closest?.('button[aria-label]'); if (b) b.title = b.ariaLabel })
-for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', () => { location.hash = '#/settings' }], ['#equalizer', 'eq', act(equalizer)], ['#customize', 'brush', () => { location.hash = '#/theme' }], ['#fold', 'rail', () => fold(!document.body.classList.contains('rail'))], ['#hide', 'close', () => panel(true)], ['#zen', 'full', act(() => zen())], ['#add', 'add', () => editPlaylist()], ['#min', 'min', () => win.minimize()], ['#max', 'max', () => win.toggleMaximize()], ['#close', 'close', () => win.close()]]) { $(id).append(icon(name)); $(id).onclick = fn }
+for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', () => { location.hash = '#/settings' }], ['#equalizer', 'eq', act(equalizer)], ['#customize', 'brush', () => { location.hash = '#/theme' }], ['#fold', 'rail', () => fold(!document.body.classList.contains('rail'))], ['#hide', 'close', () => panel(true)], ['#zen', 'full', act(() => zen())], ['#add', 'add', () => editPlaylist()], ['#keep', 'add', act(() => addTo([S.item.uri]))], ['#min', 'min', () => win.minimize()], ['#max', 'max', () => win.toggleMaximize()], ['#close', 'close', () => win.close()]]) { $(id).append(icon(name)); $(id).onclick = fn }
 
 addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey
@@ -645,7 +693,7 @@ addEventListener('keydown', e => {
   if ($('#dlg').open || e.target.closest('input, textarea, select, [popover]')) return
   if (e.key === ' ' && e.target.closest('button, a, summary')) return
   const key = (ctrl ? 'C' : '') + (e.shiftKey ? 'S' : '') + (e.key.length === 1 ? e.key.toLowerCase() : e.key)
-  const fn = { ' ': toggle, CArrowRight: () => skip('next'), CArrowLeft: () => skip('prev'), SArrowRight: () => seek(position() + 1e4), SArrowLeft: () => seek(position() - 1e4), CArrowUp: () => volume(S.volume + 5), CArrowDown: () => volume(S.volume - 5), f: () => zen(), y: () => $('#words').click(), Cb: () => fold(!document.body.classList.contains('rail')), Escape: () => zen(false), m: mute, l: like }[key]
+  const fn = { ' ': toggle, CArrowRight: () => skip('next'), CArrowLeft: () => skip('prev'), SArrowRight: () => seek(position() + 1e4), SArrowLeft: () => seek(position() - 1e4), CArrowUp: () => volume(S.volume + 5), CArrowDown: () => volume(S.volume - 5), f: () => zen(), y: () => $('#words').click(), Cb: () => fold(!document.body.classList.contains('rail')), Escape: () => zen(false), m: mute, l: like, e: equalizer, p: () => S.item && addTo([S.item.uri]) }[key]
   if (fn) { e.preventDefault(); act(fn)() }
 })
 
@@ -657,6 +705,7 @@ async function begin() {
   shelf()
   route()
 }
+$('#now').oncontextmenu = e => { if (S.item) menu(e.clientX, e.clientY, trackMenu(S.item)) }
 // Behave like an app, not a web page: no browser menu, no reload keys.
 addEventListener('contextmenu', e => { if (!e.target.closest('input, textarea')) e.preventDefault() })
 addEventListener('keydown', e => { if (e.key === 'F5' || (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') e.preventDefault() })
@@ -693,6 +742,7 @@ invoke('ready_to_show')
 loadTheme().catch(() => {}) // a theme without its files still works
 const st = await invoke('status')
 rememberVolume(st.volume)
+eq = st.eq; showEq()
 if (st.key) act(startEngine)()
 if (st.logged_in) try { await begin() } catch (e) { if (e.status !== 401) page.replaceChildren(empty(e.message ?? String(e), h('button.quiet', { onclick: act(begin) }, 'Try again'))) }
 if (!st.logged_in || localStorage.setup !== 'done') act(setup)()

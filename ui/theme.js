@@ -285,7 +285,8 @@ const BODY = {
 }
 async function redraw() {
   const at = $('#maker')
-  if (!at) return
+  // Setup and settings show the themes too.
+  if (!at) return document.querySelectorAll('.looks').forEach(old => { const top = old.scrollTop, now = gallery(); old.replaceWith(now); now.scrollTop = top })
   // Everything is built anew: put the keyboard back where it was.
   const all = el => [...el.querySelectorAll('button, input, select, textarea')], i = all(at).indexOf(document.activeElement), next = await maker()
   at.replaceWith(next)

@@ -40,7 +40,10 @@ export function icon(name, fill) {
 
 let hide
 export function toast(text) {
+  // Popovers opened last are on top, so messages show above an open dialog too.
+  if ($('#toast').matches(':popover-open')) $('#toast').hidePopover()
   $('#toast').textContent = text
+  $('#toast').showPopover()
   dispatchEvent(new Event('toast'))
   $('#toast').classList.add('show')
   clearTimeout(hide)

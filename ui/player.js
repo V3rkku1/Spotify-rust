@@ -38,6 +38,7 @@ const until = (ok, ms) => new Promise(done => {
 })
 export const expired = () => /expired/.test(engine.message)
 let tries = 0, again, calm, renewed
+let cut // the player went away in the middle of a song
 /** The player quit by itself: renew an expired one, restart a crashed one. True when there's something left to try. */
 function recover(ran) {
   const start = (ms, fresh) => { again = setTimeout(() => startEngine(fresh).catch(e => { engine.message = String(e?.message ?? e); toast(engine.message); changed() }), ms) }
@@ -53,7 +54,7 @@ listen('player', ({ payload: e }) => {
       engine.message = e.message ?? ''
       clearTimeout(again); clearTimeout(calm)
       if (e.state === 'running') { restore = true; calm = setTimeout(() => { tries = 0 }, 60e3) }
-      if (e.state !== 'running') { engine.paired = false; if (S.local) Object.assign(S, { local: false, playing: false, speed: 0, device: null }) }
+      if (e.state !== 'running') { engine.paired = false; if (S.local) { cut = S.playing && { at: Date.now(), asked }; Object.assign(S, { pos: position(), at: Date.now(), local: false, playing: false, speed: 0, device: null }) } }
       if (e.message) { const more = recover(ran); if (!$('#dlg').open) toast(!more ? e.message : expired() ? 'Renewing the player…' : 'The player stopped. Restarting it…') }
       break
     case 'download': engine.message = `Downloading the player, ${Math.round(e.received / e.total * 100) || 0}%`; break
@@ -63,6 +64,8 @@ listen('player', ({ payload: e }) => {
       engine.name = e.device_name
       S.local = e.logged_in && e.is_active
       if (S.local) { send({ command: 'get_state' }); send({ command: 'get_queue' }) }
+      // Go on after a restart, unless something else was started or it took too long to still be expected.
+      if (e.logged_in && cut) { const { at, asked: then } = cut; cut = null; if (idle() && !S.playing && asked === then && Date.now() - at < 60e3) act(toggle)() }
       break
     case 'device_changed':
       S.local = e.is_active
@@ -281,7 +284,7 @@ async function pickDevice(e) {
   ])
 }
 function sleep(e) {
-  const set = (label, ms) => [label, () => { clearTimeout(sleepTimer); sleepAtEnd = !ms; if (ms) sleepTimer = setTimeout(() => { $('#sleep').classList.remove('on'); act(pause)() }, ms); $('#sleep').classList.add('on'); toast(`Pausing: ${label.toLowerCase()}`) }]
+  const set = (label, ms) => [label, () => { clearTimeout(sleepTimer); sleepAtEnd = !ms; if (ms) sleepTimer = setTimeout(() => { $('#sleep').classList.remove('on'); S.playing && act(pause)() }, ms); $('#sleep').classList.add('on'); toast(`Pausing: ${label.toLowerCase()}`) }]
   menu(...under(e.currentTarget), [...[15, 30, 45, 60].map(m => set(`In ${m} minutes`, m * 60e3)), set('After this track'), '-', ['Turn off', () => { clearTimeout(sleepTimer); sleepAtEnd = false; $('#sleep').classList.remove('on') }]])
 }
 
@@ -299,7 +302,7 @@ export function draw() {
     $('#big').replaceChildren(h('b', null, t?.name ?? 'Nothing playing'), h('p', null, t?.artists.map(a => a.name).join(', ') || t?.album?.name || ''))
     $('#seek').disabled = !t
     $('#dur').textContent = time(t?.dur)
-    $('#like').hidden = !t
+    $('#like').hidden = !t; $('#keep').hidden = !/^spotify:(track|episode):/.test(t?.uri)
   })
   once('cover', src ?? '', async () => {
     ambient(small, pick(t?.images, 300))

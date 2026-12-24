@@ -185,7 +185,7 @@ dialog .bar{margin:16px 0 0}
 dialog a{color:var(--accent)}
 code{user-select:all;background:var(--raise);border-radius:calc(5px*var(--round,1));padding:2px 6px}
 .say{color:var(--accent);min-height:1.4em}
-#toast{position:fixed;bottom:94px;left:50%;translate:-50% 220px;background:var(--text);color:var(--bg);padding:11px 18px;border-radius:calc(99px*var(--round,1));font-weight:550;transition:translate .2s;max-width:80vw;z-index:9}
+#toast{position:fixed;inset:auto auto 94px 50%;border:0;pointer-events:none;translate:-50% 220px;background:var(--text);color:var(--bg);padding:11px 18px;border-radius:calc(99px*var(--round,1));font-weight:550;transition:translate .2s;max-width:80vw;z-index:9}
 #toast.show{translate:-50% 0}
 
 
@@ -444,3 +444,25 @@ dialog .looks{max-height:250px;overflow:auto}
 .pairs{display:flex;flex-wrap:wrap;gap:10px;padding:8px 0}
 .pairs button{width:38px;height:38px;padding:0;border-radius:50%}
 .pairs [aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--text)}
+
+/* ---- settings cards */
+.cards header{position:sticky;top:-8px;z-index:1;margin:0 -10px;padding:10px 10px 8px;border-radius:calc(18px*var(--round,1));background:color-mix(in srgb,var(--bg),transparent 6%)}
+.cards header .bar{margin:0 0 8px}
+.cards section{scroll-margin-top:96px;margin:12px 0;padding:14px 18px 8px;border-radius:calc(20px*var(--round,1));background:color-mix(in srgb,var(--bg),transparent 45%);border:1px solid var(--line)}
+.cards section h2{margin:0 0 6px}
+.cards .opt{padding:8px 0}
+.cards .opt+.opt{border-top:1px solid var(--line)}
+.cards .opt .bar{justify-content:flex-end}
+.opt.wide{grid-template-columns:minmax(0,1fr)}
+.opt.wide .looks{margin:0;max-height:190px;overflow:auto;padding:2px}
+.keys{display:grid;grid-template-columns:1fr 1fr;column-gap:28px}
+.keys .opt+.opt{border:0}
+@media(max-width:1000px){.keys{grid-template-columns:1fr}}
+/* ---- one click */
+.item .pic{position:relative}
+.quick{position:absolute;inset:0;width:100%;height:100%;padding:9px;background:#000a;color:#fff;opacity:0}
+.item .pic:hover .quick{opacity:1}
+.rail .quick{display:none}
+#bands.idle{opacity:.45}
+dialog form.bar{margin:0;flex:1}
+dialog form.bar input{flex:1;width:auto;min-width:120px}

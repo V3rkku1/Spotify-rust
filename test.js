@@ -51,7 +51,7 @@ function fake() {
       calls.push([cmd, structuredClone(a)])
       if (cmd == 'player_start' && !location.search.includes('out')) setTimeout(() => { fire('player', { type: 'engine', state: 'running' }); setTimeout(() => fire('player', { type: 'auth_state', logged_in: true, is_active: !!window.active, device_name: 'Kaiku' }), 700) }, 100)
       if (cmd == 'save_volume') localStorage.fakeVolume = a.volume
-      if (cmd == 'status') return { version: '1.2.3', volume: localStorage.fakeVolume && +localStorage.fakeVolume, client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows' }
+      if (cmd == 'status') return { version: '1.2.3', volume: localStorage.fakeVolume && +localStorage.fakeVolume, client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: calls.findLast(c => c[0] == 'set_eq')?.[1].eq ?? { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows' }
       if (cmd == 'lyrics') return a.title === 'Tin Roof' ? { synced: null, plain: 'Plain words' } : { synced: '[00:01.00]Boats go home\n[00:03.00]under paper light\n[00:06.00]\n[01:30.00]we wait for morning\n[01:40.00]by the water', plain: 'x' }
       if (cmd == 'copied_id') return window.clip ?? null
       if (cmd == 'save_theme') return 'C:\\Users\\x\\Downloads\\Kaiku ' + a.name + '.kaikutheme'
@@ -199,7 +199,7 @@ function fake() {
     await p.click('#settings'); await p.waitForSelector('text=Volume levelling'); await p.waitForSelector('text=You have version 1.2.3'); await shot(p, 'settings')
     await p.fill('.settings input[type=search]', 'exclusive'); assert.equal(await p.locator('.opt:visible').count(), 1)
     await p.check('.opt:has-text("Exclusive") input'); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'auto', exclusive: true })
-    await p.fill('.settings input[type=search]', ''); await p.click('.opt:has-text("Theme maker") button'); await p.click('.looks >> text=Paper'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Paper')
+    await p.fill('.settings input[type=search]', ''); await p.click('.looks >> text=Paper'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Paper')
     await go(p, '#/home', '.card'); await shot(p, 'light')
     await p.setViewportSize({ width: 340, height: 600 }); assert(await p.isHidden('main')); assert(await p.isVisible('#play') && await p.isVisible('#mini') && await p.isVisible('#close')); await shot(p, 'mini')
     const r = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])
@@ -268,7 +268,22 @@ function fake() {
     assert(Math.abs(svg[0] - input[0] - 7) < 1.5 && Math.abs(input[1] - svg[1] - 7) < 1.5, `${svg} ${input}`)
     await shot(p, 'eq')
     assert.deepEqual((await last(p, '"save":true'))[1].eq, { on: true, gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, 3] })
+    assert(await p.locator('#equalizer.on').count()); assert.equal(await p.locator('#dlg .chip[aria-pressed=true]').count(), 0)
+    await p.fill('[aria-label="Preset name"]', 'Mine'); await p.click('text=Save preset'); await p.waitForSelector('#dlg .chip[aria-pressed=true] >> text=Mine')
+    await p.click('#dlg >> text=Late night'); await p.waitForSelector('#dlg .chip[aria-pressed=true] >> text=Late night'); assert.equal(await p.inputValue('#bands input >> nth=0'), '-5')
     await p.click('#dlg >> text=Done')
+  })
+  await test('equalizer from settings: one click on, off and preset; own preset can go', async () => {
+    const eq = () => last(p, 'set_eq').then(c => c[1].eq)
+    await go(p, '#/settings', '[aria-label=Preset]'); await p.selectOption('[aria-label=Preset]', 'Mine'); assert.equal((await eq()).gains[9], 3); assert(await p.isChecked('.opt [aria-label=Equalizer]'))
+    await p.uncheck('.opt [aria-label=Equalizer]'); assert.equal((await eq()).on, false); assert.equal(await p.locator('#equalizer.on').count(), 0)
+    await p.click('.settings >> text=Adjust'); await p.click('#dlg >> text=Mine'); await p.click('text=Delete “Mine”'); assert.equal(await p.locator('#dlg .chip >> text=Mine').count(), 0); await p.click('#dlg >> text=Done')
+    await p.waitForFunction(() => document.querySelector('[aria-label=Preset]')?.selectedOptions[0].textContent === 'My own mix')
+  })
+  await test('one click: play from the sidebar, add the song to a playlist, messages above dialogs', async () => {
+    await p.click('#shelf .item:has-text("Kitchen loud") .pic'); await p.waitForFunction(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))?.[1].body?.context_uri === 'spotify:playlist:p1')
+    await p.click('#keep'); await p.waitForSelector('#dlg >> text=Add to playlist'); await p.evaluate(() => import('./core.js').then(c => c.toast('Above')))
+    await p.waitForTimeout(300); assert(await p.evaluate(() => { const t = document.querySelector('#toast'), r = t.getBoundingClientRect(); t.style.pointerEvents = 'auto'; document.querySelector('#dlg').style.height = '88vh'; const top = t.matches(':popover-open') && r.top < innerHeight; t.style.pointerEvents = ''; document.querySelector('#dlg').style.height = ''; return top })); await p.keyboard.press('Escape')
   })
   await test('shrink the library, hide the panel, full screen', async () => {
     await p.click('#fold'); await p.click('#hide'); await shot(p, 'rail')
@@ -381,6 +396,14 @@ function fake() {
     await r.waitForFunction(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/play')).length === 2); assert.equal((await last(r, '/me/player/play'))[1].path, '/me/player/play'); await r.close()
   })
   const q = await open('?out')
+  await test('a restarted player goes on where the song was; the queue page follows along', async () => {
+    const r = await open(); await r.waitForSelector('.card'); await r.waitForFunction(() => /This PC/.test(document.querySelector('#device').textContent))
+    const at = i => r.evaluate(i => fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(i), context: { uri: 'spotify:playlist:p0' }, position: { position_ms: 60000, timestamp_ms: Date.now() - 20000, speed: 1 }, volume: 62, options: { shuffle: false, repeat: 'off' } }), i)
+    await at(1); await go(r, '#/queue', '#page .track'); await at(2); await r.waitForSelector('#page .track >> text=Tin Roof')
+    await r.evaluate(() => { fire('player', { type: 'engine', state: 'stopped', message: '' }); fire('player', { type: 'engine', state: 'running' }); fire('player', { type: 'auth_state', logged_in: true, is_active: false, device_name: 'Kaiku' }) })
+    await r.waitForFunction(() => calls.some(c => c[1]?.path?.startsWith('/me/player/play?'))); const b = (await last(r, '/me/player/play?'))[1].body
+    assert.equal(b.offset.uri, 'spotify:track:t2'); assert(b.position_ms >= 80000 && b.position_ms < 90000, b.position_ms); await r.close()
+  })
   await test('setup: every step, errors, pairing', async () => {
     const player = e => q.evaluate(e => fire('player', e), e)
     await q.evaluate(() => { navigator.clipboard.writeText = async t => { window.copied = t } }); await q.click('text=Create app'); await q.waitForSelector('text=is copied'); assert.equal(await q.evaluate(() => copied), 'http://127.0.0.1:8000/callback')

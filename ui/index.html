@@ -34,7 +34,7 @@
   <section id="upnext"><h2>Up next <a href="#/queue">See all</a></h2><div></div></section>
 </aside>
 <footer id="dock" class="glass" aria-label="Player">
-  <div id="now"><div id="thumb"></div><div><a id="title">Nothing playing</a><p id="by">Pick something to start</p></div><button id="like" aria-label="Save" hidden></button></div>
+  <div id="now"><div id="thumb"></div><div><a id="title">Nothing playing</a><p id="by">Pick something to start</p></div><button id="like" aria-label="Save" hidden></button><button id="keep" aria-label="Add to playlist" hidden></button></div>
   <div id="center">
     <div id="controls">
       <button id="shuffle" aria-label="Shuffle"></button><button id="prev" aria-label="Previous"></button>
@@ -51,5 +51,5 @@
 <div id="sticker" aria-hidden="true"></div>
 <div id="menu" class="glass" popover role="menu"></div>
 <dialog id="dlg" class="glass" data-tauri-drag-region></dialog>
-<div id="toast" role="status"></div>
+<div id="toast" role="status" popover="manual"></div>
 <script type="module" src="app.js"></script>

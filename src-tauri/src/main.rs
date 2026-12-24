@@ -24,18 +24,22 @@ impl Config {
     fn get(&self) -> Settings {
         self.now.lock().unwrap().clone()
     }
-    fn set(&self, s: Settings) -> Result<(), String> {
+    /// Changes and saves under one lock, so two changes at once can't undo each other.
+    fn change(&self, f: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
+        let mut now = self.now.lock().unwrap();
+        let mut s = now.clone();
+        f(&mut s);
         write_private(&self.file, &serde_json::to_vec(&s).unwrap()).map_err(|e| format!("Can't save settings: {e}"))?;
-        *self.now.lock().unwrap() = s;
-        Ok(())
+        *now = s.clone();
+        Ok(s)
     }
 }
 
 #[tauri::command]
-async fn status(sp: State<'_, Spotify>, cfg: State<'_, Config>) -> Result<Value, ()> {
+async fn status(sp: State<'_, Spotify>, p: State<'_, Soloist>, cfg: State<'_, Config>) -> Result<Value, ()> {
     let (client_id, logged_in) = sp.status().await;
     let s = cfg.get();
-    Ok(json!({"version": env!("CARGO_PKG_VERSION"), "client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "eq": s.eq, "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
+    Ok(json!({"version": env!("CARGO_PKG_VERSION"), "client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "eq": p.eq.get(), "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
 }
 
 #[tauri::command]
@@ -61,11 +65,7 @@ async fn ready(p: &Soloist, cfg: &Config, fresh: bool) -> Result<Settings, Strin
         return Ok(s);
     }
     match p.download().await {
-        Ok(exe) => {
-            let s = Settings { soloist: Some(exe), fetched: soloist::now(), ..cfg.get() };
-            cfg.set(s.clone())?;
-            Ok(s)
-        }
+        Ok(exe) => cfg.change(|s| (s.soloist, s.fetched) = (Some(exe), soloist::now())),
         Err(e) if missing || fresh => Err(e),
         Err(_) => Ok(s),
     }
@@ -87,9 +87,7 @@ async fn player_key(p: State<'_, Soloist>, cfg: State<'_, Config>, key: String) 
     soloist::check_key(&key)?;
     let s = ready(&p, &cfg, false).await?;
     p.save_key(&s.exe().ok_or("The player is missing. Try again.")?, &key).await?;
-    let s = Settings { key: true, ..cfg.get() };
-    cfg.set(s.clone())?;
-    p.start(&s).await
+    p.start(&cfg.change(|s| s.key = true)?).await
 }
 
 #[tauri::command]
@@ -97,27 +95,27 @@ async fn player_options(p: State<'_, Soloist>, cfg: State<'_, Config>, normaliza
     if !["auto", "off", "quiet", "normal", "loud"].contains(&normalization.as_str()) {
         return Err("Unknown volume level.".into());
     }
-    let s = Settings { normalization, exclusive, ..cfg.get() };
-    cfg.set(s.clone())?;
-    p.start(&s).await
+    let s = cfg.change(|s| (s.normalization, s.exclusive) = (normalization, exclusive))?;
+    // Not set up yet: it's used at the first start.
+    if s.key { p.start(&s).await } else { Ok(()) }
 }
 
 #[tauri::command]
 fn set_tray(cfg: State<'_, Config>, on: bool) -> Result<(), String> {
-    cfg.set(Settings { tray: on, ..cfg.get() })
+    cfg.change(|s| s.tray = on).map(drop)
 }
 
 /// Only remembers it for the next start; Soloist is told by a command.
 #[tauri::command]
 fn save_volume(cfg: State<'_, Config>, volume: u8) -> Result<(), String> {
-    cfg.set(Settings { volume: Some(volume.min(100)), ..cfg.get() })
+    cfg.change(|s| s.volume = Some(volume.min(100))).map(drop)
 }
 
 /// Heard at once; `save` when the slider is let go.
 #[tauri::command(async)]
 fn set_eq(p: State<'_, Soloist>, cfg: State<'_, Config>, eq: eq::Eq, save: bool) -> Result<(), String> {
     p.eq.set(eq);
-    if save { cfg.set(Settings { eq: p.eq.get(), ..cfg.get() }) } else { Ok(()) }
+    if save { cfg.change(|s| s.eq = p.eq.get()).map(drop) } else { Ok(()) }
 }
 
 /// The window stays hidden until the page is drawn, or it opens as a white box.
@@ -288,8 +286,22 @@ fn open_spotify(app: AppHandle, url: String) -> Result<(), String> {
 
 #[tauri::command]
 fn mini(win: WebviewWindow, on: bool) -> Result<(), String> {
-    let (w, h) = if on { (340., 600.) } else { (1280., 820.) };
-    win.unmaximize().and_then(|_| win.set_always_on_top(on)).and_then(|_| win.set_size(LogicalSize::new(w, h))).map_err(|e| e.to_string())
+    /// The size to go back to, and whether the window filled the screen.
+    static BEFORE: Mutex<Option<(LogicalSize<f64>, bool)>> = Mutex::new(None);
+    let resize = || {
+        let full = win.is_maximized()?;
+        win.unmaximize()?;
+        let (size, full) = if on {
+            *BEFORE.lock().unwrap() = Some((win.inner_size()?.to_logical(win.scale_factor()?), full));
+            (LogicalSize::new(340., 600.), false)
+        } else {
+            BEFORE.lock().unwrap().take().unwrap_or((LogicalSize::new(1280., 820.), false))
+        };
+        win.set_always_on_top(on)?;
+        win.set_size(size)?;
+        if full { win.maximize() } else { Ok(()) }
+    };
+    resize().map_err(|e: tauri::Error| e.to_string())
 }
 
 /// The newer version's number, if there is one.
