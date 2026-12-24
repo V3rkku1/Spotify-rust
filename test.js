@@ -282,6 +282,14 @@ function fake() {
   await test('sign out: goes back to setup', async () => {
     const q = await open(); await q.waitForSelector('.card'); await go(q, '#/settings/app', 'text=Your Spotify account'); await q.click('text=Sign out'); await q.waitForSelector('#dlg .steps'); assert(await last(q, 'logout')); await q.close()
   })
+  await test('aurora: sky draws, covers fly and lean, simple effects stop it', async () => {
+    const q = await open(); await q.waitForSelector('.card'); await go(q, '#/theme/themes', '.looks'); await q.click('.looks >> text=Aurora'); await q.waitForSelector('#sky:not([hidden])')
+    await go(q, '#/home', '.lists .card'); await q.hover('.lists .card >> nth=1'); await q.waitForFunction(() => document.querySelectorAll('.lists .pic')[1].style.transform.includes('perspective'))
+    await q.click('.lists .card a >> nth=1'); await q.waitForFunction(() => document.querySelector('.hero .pic')?.style.viewTransitionName === 'cover'); await q.waitForFunction(() => document.querySelector('.hero .pic').style.viewTransitionName === '')
+    // Quick clicks through pages end on the last one.
+    await q.evaluate(async () => { for (const x of ['#/library/playlists', '#/queue', '#/dj', '#/album/al1']) { location.hash = x; await new Promise(r => setTimeout(r, 30)) } }); await q.waitForSelector('.hero >> text=Paper Lanterns'); await q.waitForSelector('#page .track')
+    await go(q, '#/theme/motion', '.opt'); await q.check('.opt:has-text("Simple effects") input'); await q.waitForSelector('#sky', { state: 'hidden' }); await q.close()
+  })
   await test('customize: looks, darkness, sizes, saved for next time', async () => {
     await p.click('#customize'); await p.click('.looks >> text=Black'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Black')
     assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'color(srgb 0 0 0)')
@@ -290,7 +298,7 @@ function fake() {
     await p.click('[role=tab] >> text=Themes'); await p.click('.looks >> text=Kaiku'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Kaiku'); await go(p, '#/album/al1', '#page .track'); await shot(p, 'compact')
   })
   await test('themes: ready-made, own picture, save, share, add, code, way back', async () => {
-    for (const t of ['Graphite', 'Silver', 'Cyberpunk', 'Idol stage', 'Old school', 'Terminal']) {
+    for (const t of ['Aurora', 'Graphite', 'Silver', 'Cyberpunk', 'Idol stage', 'Old school', 'Terminal']) {
       await go(p, '#/theme', '.looks'); await p.click(`.looks >> text=${t}`); await p.waitForSelector(`.looks [aria-pressed=true] >> text=${t}`); await p.waitForTimeout(shots ? 900 : 50)
       await shot(p, 'theme-' + t.split(' ')[0].toLowerCase()); await go(p, '#/home', '.card'); await p.waitForTimeout(shots ? 900 : 50); await shot(p, 'home-' + t.split(' ')[0].toLowerCase())
     }

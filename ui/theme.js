@@ -2,6 +2,7 @@
 import { $, h, act, toast, dialog, invoke, icon } from './core.js'
 import { backdrop } from './glass.js'
 import { setFx, burst } from './fx.js'
+import { setSky } from './sky.js'
 import { EVENTS, setSounds, ownSounds, sound } from './sound.js'
 
 /** What can be hidden: [name, what CSS to hide]. Settings always stays reachable. */
@@ -19,14 +20,14 @@ const FONTS = { system: ['Standard', 'system-ui,sans-serif'], round: ['Rounded',
 const names = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v[0]]))
 const SHAPE = {
   theme: { dark: 'Dark', light: 'Light', auto: 'Match system' }, accent: '#ff7a59', accent2: '#5ac8ff', match: false, base: '', panel: '', ink: '', dark: [65, 0, 100],
-  back: { cover: 'Song cover', glow: 'Glow from the cover', image: 'My picture or video', plain: 'Plain color' }, backblur: [45, 0, 100], shade: [64, 0, 95], glow: [35, 0, 80],
+  back: { cover: 'Song cover', glow: 'Glow from the cover', aurora: 'Aurora', image: 'My picture or video', plain: 'Plain color' }, backblur: [45, 0, 100], shade: [64, 0, 95], glow: [35, 0, 80],
   // `hide` belongs to the theme; `away` is what the person hid, and stays when the theme changes.
   hide: new Set(Object.keys(PART)), away: new Set(Object.keys(PART)),
   dock: { card: 'Floating', bar: 'Full width' }, sidewidth: [276, 200, 380], cards: [150, 110, 240],
-  layout: { side: 'In the sidebar', top: 'At the top' }, frame: { glass: 'Glass', flat: 'Flat', neon: 'Neon lines', soft: 'Soft', bevel: 'Old windows', bare: 'None' }, round: [100, 0, 150], blur: [18, 0, 40], solid: [0, 0, 100],
+  layout: { side: 'In the sidebar', top: 'At the top' }, frame: { glass: 'Glass', aurora: 'Aurora', flat: 'Flat', neon: 'Neon lines', soft: 'Soft', bevel: 'Old windows', bare: 'None' }, round: [100, 0, 150], blur: [18, 0, 40], solid: [0, 0, 100],
   font: names(FONTS), caps: false, size: [100, 85, 130], compact: false,
   fx: { none: 'None', petals: 'Petals', hearts: 'Hearts', notes: 'Notes', stars: 'Stars', snow: 'Snow', bubbles: 'Bubbles', rain: 'Rain', code: 'Falling code', grid: 'Neon grid' }, fxcount: [40, 5, 120], fxspeed: [50, 10, 150], scan: false,
-  hover: { none: 'None', lift: 'Lift', bounce: 'Bounce', glitch: 'Glitch', shine: 'Glow' }, turn: { fade: 'Fade', slide: 'Slide', zoom: 'Zoom', glitch: 'Glitch', none: 'None' }, spark: { none: 'None', stars: 'Stars', hearts: 'Hearts', notes: 'Notes', petals: 'Petals', bubbles: 'Bubbles' },
+  hover: { none: 'None', lift: 'Lift', bounce: 'Bounce', glitch: 'Glitch', shine: 'Glow', tilt: '3D' }, turn: { fade: 'Fade', slide: 'Slide', zoom: 'Zoom', glitch: 'Glitch', fly: 'Flying covers', none: 'None' }, spark: { none: 'None', stars: 'Stars', hearts: 'Hearts', notes: 'Notes', petals: 'Petals', bubbles: 'Bubbles' },
   sticker: { none: 'Still', bob: 'Float', sway: 'Sway', hop: 'Hop' }, stickersize: [180, 60, 400],
   sounds: { off: 'Off', soft: 'Soft', neon: 'Neon', idol: 'Idol', retro: 'Retro' }, soundvol: [50, 0, 100],
   lite: false, css: '',
@@ -50,6 +51,7 @@ export function clean(p) {
 
 const READY = {
   Kaiku: {},
+  Aurora: { back: 'aurora', match: true, accent: '#b78bff', accent2: '#ff7ad9', base: '#08070f', ink: '#ffffff', dark: 0, glow: 60, frame: 'aurora', hover: 'tilt', turn: 'fly', round: 110, cards: 175 },
   Graphite: { back: 'plain', base: '#1c1c1e', panel: '#2c2c2e', ink: '#f5f5f7', accent: '#ff375f', accent2: '#64d2ff', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
   Silver: { theme: 'light', back: 'plain', base: '#ffffff', panel: '#f2f2f7', ink: '#1d1d1f', accent: '#d70015', accent2: '#0071e3', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
   Minimal: { back: 'plain', base: '#0c0c0e', panel: '#0c0c0e', ink: '#ededf0', accent: '#f4f4f5', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'news', 'verse', 'stats', 'maker', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
@@ -119,7 +121,8 @@ export function look(change) {
   if (sheet.text !== p.css) { sheet.text = p.css; sheet.replaceSync(p.css) }
   backdrop({ kind: p.lite && p.back === 'cover' ? 'glow' : p.back, blur: p.backblur, picture: links.image, video: isVideo(files.image), still: p.lite || matchMedia('(prefers-reduced-motion:reduce)').matches })
   setFx(p)
-  if (p.back === 'image' && isVideo(files.image) && !p.lite) root.classList.add('moving')
+  const calm = p.lite || matchMedia('(prefers-reduced-motion:reduce)').matches
+  if (setSky(p.back === 'aurora' && !calm) || p.back === 'image' && isVideo(files.image) && !p.lite) root.classList.add('moving')
   setSounds(p.sounds, p.soundvol)
 }
 async function setFiles(next) {
@@ -142,12 +145,39 @@ export const loadTheme = async () => { await setFiles(await read('files', {})); 
 
 addEventListener('click', e => { if (prefs.spark !== 'none' && !prefs.lite && e.clientX) burst(e.clientX, e.clientY, prefs.spark, [prefs.accent, prefs.accent2]) }, true)
 export function turnPage(page) {
-  if (prefs.lite || prefs.turn === 'none' || matchMedia('(prefers-reduced-motion:reduce)').matches) return
+  if (prefs.lite || ['none', 'fly'].includes(prefs.turn) || matchMedia('(prefers-reduced-motion:reduce)').matches) return
   const [frames, duration] = {
     fade: [[{ opacity: .3 }, { opacity: 1 }], 140], slide: [[{ opacity: 0, transform: 'translateX(40px)' }, { opacity: 1, transform: 'none' }], 240], zoom: [[{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], 260],
     glitch: [[{ transform: 'translateX(-14px) skewX(9deg)', clipPath: 'inset(0 0 62% 0)' }, { transform: 'translateX(11px) skewX(-6deg)', clipPath: 'inset(38% 0 20% 0)' }, { transform: 'translateX(-5px)', clipPath: 'inset(10% 0 0 0)' }, { transform: 'none', clipPath: 'inset(0)' }], 230],
   }[prefs.turn]
   page.animate(frames, { duration, easing: prefs.turn === 'glitch' ? 'steps(4)' : 'cubic-bezier(.2,.8,.3,1)' })
+}
+
+// ---- 3D: the cover under the mouse leans towards it, and the clicked one flies to its place on the next page
+let leaning, flying
+const calm = () => prefs.lite || matchMedia('(prefers-reduced-motion:reduce)').matches
+addEventListener('pointermove', e => {
+  if (prefs.hover !== 'tilt') return
+  const pic = calm() ? null : e.target.closest?.('.card:not(.tiles *)')?.querySelector('.pic')
+  if (pic !== leaning) { leaning?.style.removeProperty('transform'); leaning = pic }
+  if (!pic) return
+  const r = pic.parentNode.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = Math.min(1, (e.clientY - r.top) / r.width)
+  pic.style.transform = `perspective(600px) rotateX(${(.5 - y) * 22}deg) rotateY(${(x - .5) * 22}deg) translateZ(18px)`
+  pic.style.setProperty('--x', x * 100 + '%'); pic.style.setProperty('--y', y * 100 + '%')
+})
+addEventListener('click', e => { flying = e.target.closest?.('.card a, #shelf .item')?.querySelector('.pic') }, true)
+/** Swaps the page. Returns something to wait for if that's animated. */
+export function fly(swap) {
+  const from = flying
+  flying = null
+  if (prefs.turn !== 'fly' || calm() || document.hidden || !document.startViewTransition) return void swap()
+  const name = (el, v) => { if (el) el.style.viewTransitionName = v }
+  let to
+  if (from?.isConnected) name(from, 'cover')
+  const t = document.startViewTransition(() => { name(from, ''); swap(); to = from && $('#page .hero:not(.wide) .pic'); name(to, 'cover') })
+  t.ready.catch(() => {}) // skipped, because the next page is already on its way
+  t.finished.finally(() => name(to, ''))
+  return t.updateCallbackDone
 }
 
 // ---- sharing: a theme file is JSON with its files inside
@@ -239,7 +269,7 @@ function tile(name, p, f, active, extra) {
   const b = h('button', { ariaPressed: active, onclick: act(async () => { remember('theme'); wearing = extra ? name : ''; await wear(p, f); redraw(); [...document.querySelectorAll('.looks button')].find(x => x.dataset.look === name)?.focus() }) }, h('i', null, h('u'), h('u'), h('u')), name)
   b.dataset.look = name
   const i = b.firstChild, light = p.theme === 'light'
-  Object.assign(i.style, { background: p.base ? `color-mix(in srgb,${p.base},#000 ${p.dark}%)` : light ? '#ece8e4' : p.back === 'cover' ? `linear-gradient(135deg,#7a4a52,#1d2a44)` : `color-mix(in srgb,#2b3047,#000 ${p.dark}%)`, borderRadius: 12 * p.round / 100 + 'px', color: p.accent })
+  Object.assign(i.style, { background: p.back === 'aurora' ? 'linear-gradient(130deg,#2a1463,#a2338f 45%,#145a78 80%,#08070f)' : p.base ? `color-mix(in srgb,${p.base},#000 ${p.dark}%)` : light ? '#ece8e4' : p.back === 'cover' ? `linear-gradient(135deg,#7a4a52,#1d2a44)` : `color-mix(in srgb,#2b3047,#000 ${p.dark}%)`, borderRadius: 12 * p.round / 100 + 'px', color: p.accent })
   i.children[0].style.background = p.panel || (light ? '#fff' : '#ffffff24'); i.children[1].style.background = p.accent; i.children[2].style.background = p.accent2
   return extra ? h('.own', null, b, extra) : b
 }

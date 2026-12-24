@@ -1,7 +1,7 @@
 import { $, h, icon, toast, act, api, get, recall, write, forget, invoke, throttle, norm, pic, time, pick, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
 import { tint } from './glass.js'
 import { lyricsPage, lyricsCard } from './lyrics.js'
-import { prefs, look, loadTheme, themePage, turnPage, gallery, everyday, slide, list, opt, group, flip, choose } from './theme.js'
+import { prefs, look, loadTheme, themePage, turnPage, fly, gallery, everyday, slide, list, opt, group, flip, choose } from './theme.js'
 import { djPage, djName, mix, find } from './dj.js'
 import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices, played } from './player.js'
 
@@ -863,13 +863,14 @@ async function route() {
   $('#words').classList.toggle('on', name === 'lyrics')
   // Fast pages swap straight in. Slow ones show placeholders.
   page.ariaBusy = 'true'
-  const slow = setTimeout(() => swap(wait()), 180)
+  const slow = setTimeout(() => swap(wait()), prefs.turn === 'fly' ? 600 : 180) // a placeholder would take the flying cover away
   let kids
   try { kids = await (PAGES[name] ?? PAGES.home)(...args) } catch (e) { kids = [empty(e?.message ?? String(e), h('button.quiet', { onclick: route }, 'Try again'))] }
   clearTimeout(slow)
   if (mine !== visit) return
   page.ariaBusy = null
-  swap(...kids.flat().filter(Boolean))
+  const moving = fly(() => { if (mine === visit) swap(...kids.flat().filter(Boolean)) })
+  if (moving) { await moving; if (mine !== visit) return }
   if (!history.state) history.replaceState(crypto.randomUUID(), '')
   here = history.state
   const spot = page.scrollTop = spots.get(here) ?? 0
