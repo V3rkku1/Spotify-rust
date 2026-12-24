@@ -1,7 +1,7 @@
 import { $, h, icon, toast, act, api, get, recall, write, forget, invoke, throttle, norm, pic, time, pick, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
 import { tint } from './glass.js'
 import { lyricsPage, lyricsCard } from './lyrics.js'
-import { prefs, look, loadTheme, themePage, turnPage, gallery, opt, group, flip, choose } from './theme.js'
+import { prefs, look, loadTheme, themePage, turnPage, gallery, everyday, slide, list, opt, group, flip, choose } from './theme.js'
 import { djPage, djName, mix, find } from './dj.js'
 import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices, played } from './player.js'
 
@@ -661,50 +661,60 @@ addEventListener('setup', act(setup))
 PAGES.lyrics = async () => lyricsPage()
 PAGES.theme = themePage
 PAGES.dj = async () => djPage()
-PAGES.settings = async () => {
+let part = 'sound'
+PAGES.settings = async to => {
+  if (['sound', 'look', 'layout', 'app', 'keys'].includes(to)) part = to
   const s = await invoke('status')
   let { normalization, exclusive } = s
   const options = act(() => invoke('player_options', { normalization, exclusive }))
-  const state = h('small'), fix = h('button.quiet', { onclick: act(setup) })
+  const state = h('small'), dot = h('i.dot'), fix = h('button.quiet', { onclick: act(setup) })
   const update = () => {
     if (state.dataset.shown && !state.isConnected) return removeEventListener('playing', update)
     const ready = engine.paired
     state.textContent = ready ? `Ready as “${engine.name}”` : engine.message || (s.key ? 'Setup isn’t finished' : 'Not set up. Music plays on your other devices.')
     fix.textContent = s.key ? 'Fix' : 'Set up'
-    fix.hidden = ready
+    fix.hidden = ready; dot.classList.toggle('good', ready)
   }
   update()
   addEventListener('playing', update)
   queueMicrotask(() => { state.dataset.shown = 1 })
+  // One part at a time. A search looks through all of them.
   const find = h('input', { type: 'search', placeholder: 'Search settings', ariaLabel: 'Search settings', oninput: () => {
-    const q = find.value.toLowerCase()
-    page.querySelectorAll('.opt').forEach(o => { o.hidden = !(o.textContent + o.closest('section').firstChild.textContent).toLowerCase().includes(q) })
-  } })
+    const q = find.value.trim().toLowerCase()
+    for (const x of sections) {
+      x.hidden = !q && x.id !== 'set-' + part
+      x.querySelectorAll('.opt').forEach(o => { o.hidden = !(o.textContent + x.firstChild.textContent).toLowerCase().includes(q) })
+    }
+    box.classList.toggle('finding', !!q)
+    none.hidden = !q || sections.some(x => x.querySelector('.opt:not([hidden])'))
+    for (const b of tabs) b.ariaSelected = b.ariaPressed = !q && b.value === part
+  } }), none = h('p.empty', { role: 'status' }, 'No setting with that name.')
   const button = (text, fn) => h('button.quiet', { onclick: act(fn) }, text)
   const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the song': 'L', 'Add the song to a playlist': 'P', Equalizer: 'E', 'Select songs': 'Ctrl or Shift + click', 'Select every song': 'Ctrl + A', 'Full-screen player': 'F', Lyrics: 'Y', 'Shrink the library': 'Ctrl + B', 'Standard look': 'Ctrl + Shift + R', Search: 'Ctrl + K' }
   eq = s.eq
-  const names = Object.keys(curves()), nameNow = curveName()
-  const preset = choose({ ...!nameNow && { '': 'My own mix' }, ...Object.fromEntries(names.map(n => [n, n])) }, nameNow ?? '', act(async n => { if (n) { await setEq({ on: true, gains: [...curves()[n]] }); power.checked = true } }), 'Preset')
+  const presets = Object.keys(curves()), nameNow = curveName()
+  const preset = choose({ ...!nameNow && { '': 'My own mix' }, ...Object.fromEntries(presets.map(n => [n, n])) }, nameNow ?? '', act(async n => { if (n) { await setEq({ on: true, gains: [...curves()[n]] }); power.checked = true } }), 'Preset')
   const power = flip(eq.on, act(on => setEq({ ...eq, on })))
   power.ariaLabel = 'Equalizer'
   const sections = [
     group('sound', 'Sound',
-      h('.opt', null, h('span', null, 'Sound on this computer', state), h('span.bar', null, s.key && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),
+      h('.opt', null, h('span', null, 'Sound on this computer', dot, state), h('span.bar', null, s.key && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),
       s.eq_ready && opt('Equalizer', s.exclusive ? 'No effect while exclusive audio output is on' : 'Pick a preset, or make your own', h('span.bar', null, preset, button('Adjust', equalizer), power)),
       opt('Volume levelling', 'Plays every track at a similar loudness', choose({ auto: 'Keep current', off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' }, normalization, v => { normalization = v; options() })),
       opt('Exclusive audio output', 'Other apps go silent while music plays. The equalizer has no effect', flip(exclusive, v => { exclusive = v; options() }))),
-    group('look', 'Look', h('.opt.wide', null, h('span', null, 'Theme', h('small', null, 'Click one to use it')), gallery()),
-      opt('Simple effects', 'No blur or animation. Uses the least power', flip(prefs.lite, on => look({ lite: on }))), opt('Compact lists', 'More songs on the screen', flip(prefs.compact, on => look({ compact: on }))),
-      opt('Make your own theme', 'Colors, backgrounds, fonts, motion and sounds', button('Open', () => { location.hash = '#/theme/colors' })), opt('Background', 'Your own picture, GIF or video behind the app', button('Change', () => { location.hash = '#/theme/back' }))),
-    group('layout', 'Layout', opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)), opt('Show the now playing panel', null, flip(!document.body.classList.contains('solo'), on => panel(!on))), opt('Hide parts', 'Choose what the sidebar, player and Home show', button('Choose', () => { location.hash = '#/theme/layout' }))),
+    group('look', 'Look', everyday()),
+    group('layout', 'Layout', opt('Show the now playing panel', 'On the right in wide windows', flip(!document.body.classList.contains('solo'), on => panel(!on))), opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)),
+      list('Home, DJ and stats', 'layout'), list('Player', 'dock'), slide('Cover size', 'cards', ' px'), slide('Sidebar width', 'sidewidth', ' px'), opt('Hide parts', 'Choose what the sidebar, player and Home show', button('Choose', () => { location.hash = '#/theme/layout' }))),
     group('app', 'App',
+      h('.opt.who', null, me.images?.length > 0 && pic(me.images, 44), h('span', null, me.display_name ?? 'Signed in', h('small', null, 'Your Spotify account')), button('Sign out', async () => { await invoke('logout'); forget(true); localStorage.removeItem('searches'); names.clear(); hint(); setSignedIn(false); await setup() })),
       s.os !== 'linux' && opt('Keep playing when the window closes', 'Kaiku stays in the tray', flip(s.tray, act(on => invoke('set_tray', { on })))),
-      opt('Updates', `You have version ${s.version}. Checked at start and every 6 hours`, button('Check now', () => lookForUpdate(true))),
-      opt(me.display_name ?? 'Signed in', 'Your Spotify account', button('Sign out', async () => { await invoke('logout'); forget(true); localStorage.removeItem('searches'); names.clear(); hint(); setSignedIn(false); await setup() }))),
-    group('keys', 'Keyboard shortcuts', h('.keys', null, Object.entries(keys).map(([what, key]) => opt(what, null, h('kbd', null, key)))))]
-  return [h('.settings.cards', null, h('header', null, h('.bar', null, h('h1', null, 'Settings'), find),
-    h('.bar', { role: 'group', ariaLabel: 'Go to' }, sections.map(x => h('button.chip', { onclick: () => { find.value = ''; find.oninput(); x.scrollIntoView({ behavior: prefs.lite || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }) } }, x.firstChild.textContent)))), sections,
-    h('p.dim', null, 'Music, artwork and metadata provided by Spotify. Kaiku is not made or endorsed by Spotify.'))]
+      opt('Updates', `You have version ${s.version}. Checked at start and every 6 hours`, button('Check now', () => lookForUpdate(true)))),
+    group('keys', 'Shortcuts', h('.keys', null, Object.entries(keys).map(([what, key]) => opt(what, null, h('kbd', null, key)))))]
+  const tabs = sections.map((x, i) => h('button.chip', { role: 'tab', value: x.id.slice(4), onclick: e => { part = e.currentTarget.value; find.value = ''; find.oninput(); page.scrollTop = 0 } }, icon(['vol', 'brush', 'panel', 'device', 'keys'][i]), x.firstChild.textContent))
+  const box = h('.settings.cards', null, h('header', null, h('.bar', null, h('h1', null, 'Settings'), find), h('.bar', { role: 'tablist' }, tabs)), sections, none,
+    h('p.dim', null, 'Music, artwork and metadata provided by Spotify. Kaiku is not made or endorsed by Spotify.'))
+  find.oninput()
+  return [box]
 }
 
 // ---- equalizer
@@ -836,7 +846,6 @@ async function route() {
   here = history.state
   const spot = page.scrollTop = spots.get(here) ?? 0
   turnPage(page)
-  if (name === 'settings' && args[0]) document.getElementById('set-' + args[0])?.scrollIntoView()
   // Lists fill in after the page is shown.
   for (let i = 0, at = page.scrollTop; i < 20 && at < spot - 2; i++) {
     await new Promise(r => setTimeout(r, 50))

@@ -204,14 +204,14 @@ export const flip = (on, set) => { const c = h('input.switch', { type: 'checkbox
 /** One settings row: words on the left, control on the right. */
 export const opt = (title, note, control) => h(control.matches('input, select') ? 'label.opt' : '.opt', null, h('span', null, title, note && h('small', null, note)), control)
 export const group = (id, title, ...rows) => h('section', { id: 'set-' + id }, h('h2', null, title), ...rows)
-function slide(label, key, unit = '%') {
+export function slide(label, key, unit = '%') {
   const [, min, max] = SHAPE[key], out = h('output', null, prefs[key] + unit)
   const r = h('input', { type: 'range', min, max, value: prefs[key], oninput: () => { out.textContent = r.value + unit; paint(); change({ [key]: +r.value }) } })
   const paint = () => r.style.setProperty('--fill', (r.value - min) / (max - min) * 100 + '%')
   paint()
   return h('label.opt.slide', null, h('span', null, label), r, out)
 }
-const list = (title, key, note) => opt(title, note, choose(SHAPE[key], prefs[key], v => { change({ [key]: v }); redraw() }))
+export const list = (title, key, note) => opt(title, note, choose(SHAPE[key], prefs[key], v => { change({ [key]: v }); redraw() }))
 const check = (title, key, note) => opt(title, note, flip(prefs[key], v => { change({ [key]: v }); redraw() }))
 function color(title, key, note, or) {
   const c = h('input', { type: 'color', value: prefs[key] || or, ariaLabel: title, oninput: () => { change({ [key]: c.value }); clear.hidden = !or } })
@@ -254,6 +254,13 @@ const KEYS = {
   shape: ['frame', 'round', 'blur', 'solid', 'font', 'caps', 'size', 'compact'], motion: ['fx', 'fxcount', 'fxspeed', 'scan', 'hover', 'turn', 'spark', 'lite'], sound: ['sounds', 'soundvol'], code: ['css'],
 }
 const PAIRS = [['Coral', '#ff7a59', '#5ac8ff'], ['Rose', '#ff6b9d', '#ffc371'], ['Violet', '#a78bfa', '#f472b6'], ['Blue', '#6ea8ff', '#7ef0d4'], ['Teal', '#2dd4bf', '#a3e635'], ['Green', '#5ddb7f', '#ffe066'], ['Gold', '#f7c948', '#ff7a59'], ['White', '#f4f4f5', '#8b8b93']]
+const pairs = () => h('.pairs', { role: 'group', ariaLabel: 'Color pairs' }, PAIRS.map(([n, accent, accent2]) => { const b = h('button', { ariaLabel: n, title: n, ariaPressed: prefs.accent === accent && prefs.accent2 === accent2, onclick: () => { change({ accent, accent2 }); redraw() } }); b.style.background = `linear-gradient(135deg,${accent} 50%,${accent2} 50%)`; return b }))
+/** The part of all this that most people want, for the settings page. */
+export const everyday = () => h('div', { id: 'everyday' }, h('.opt.wide', null, h('span', null, 'Theme', h('small', null, 'Click one to use it')), gallery()),
+  check('Match the song', 'match', 'Buttons and highlights take their color from the playing cover'), !prefs.match && opt('Main color', null, pairs()),
+  opt('Background', 'Pick one, or use your own picture, GIF or video', h('span.bar', null, choose(Object.fromEntries(Object.entries(SHAPE.back).filter(([k]) => k !== 'image' || files.image)), prefs.back, back => { change({ back }); redraw() }, 'Background'), h('button.quiet', { onclick: () => { location.hash = '#/theme/back' } }, 'Change'))),
+  slide('Text size', 'size'), check('Compact lists', 'compact', 'More songs on the screen'), check('Simple effects', 'lite', 'No blur or animation. Uses the least power'),
+  opt('Make your own theme', 'Every color, font, shape, effect and sound', h('button.quiet', { onclick: () => { location.hash = '#/theme/colors' } }, 'Open')))
 const BODY = {
   async themes() {
     const own = Object.entries(await mine())
@@ -266,7 +273,7 @@ const BODY = {
       h('.bar', null, h('button.quiet', { onclick: () => open.click() }, 'Add a theme file…'), open)]
   },
   colors: () => [group('colors', 'Colors', check('Match the song', 'match', 'Buttons and highlights take their color from the playing cover'),
-    !prefs.match && h('.pairs', { role: 'group', ariaLabel: 'Color pairs' }, PAIRS.map(([n, accent, accent2]) => { const b = h('button', { ariaLabel: n, title: n, ariaPressed: prefs.accent === accent && prefs.accent2 === accent2, onclick: () => { change({ accent, accent2 }); redraw() } }); b.style.background = `linear-gradient(135deg,${accent} 50%,${accent2} 50%)`; return b })),
+    !prefs.match && pairs(),
     !prefs.match && color('Main color', 'accent', 'Buttons, sliders and the playing track'), !prefs.match && color('Second color', 'accent2', 'Effects and neon lines'), color('Background color', 'base', null, '#161926'), color('Panel color', 'panel', null, '#232739'), color('Text color', 'ink', null, '#f5f3f8'),
     list('Theme', 'theme', 'Light or dark menus and lists'), slide('Darkness', 'dark'))],
   back: () => [group('back', 'Background', list('Behind everything', 'back'), file('image', ...PICTURES.image, 'Pictures, GIFs, and MP4 or WebM videos up to 60 MB. Videos play without sound'), ['cover', 'image'].includes(prefs.back) && !(prefs.back === 'image' && isVideo(files.image)) && slide('Blur', 'backblur'), ['cover', 'image'].includes(prefs.back) && slide('Dim', 'shade'), prefs.back === 'glow' && slide('Glow', 'glow')),
@@ -286,13 +293,14 @@ const BODY = {
   },
 }
 async function redraw() {
-  const at = $('#maker')
-  // Setup and settings show the themes too.
+  const at = $('#maker') ?? $('#everyday')
+  // Setup shows the themes too.
   if (!at) return document.querySelectorAll('.looks').forEach(old => { const top = old.scrollTop, now = gallery(); old.replaceWith(now); now.scrollTop = top })
   // Everything is built anew: put the keyboard back where it was.
-  const all = el => [...el.querySelectorAll('button, input, select, textarea')], i = all(at).indexOf(document.activeElement), next = await maker()
+  const all = el => [...el.querySelectorAll('button, input, select, textarea')], i = all(at).indexOf(document.activeElement), next = at.id === 'maker' ? await maker() : everyday()
   at.replaceWith(next)
   all(next)[i]?.focus({ preventScroll: true })
+  $('.settings.cards [type=search]')?.oninput()
 }
 function saveAs() {
   const name = h('input', { value: wearing, placeholder: 'Name your theme', ariaLabel: 'Theme name', maxLength: 40 })

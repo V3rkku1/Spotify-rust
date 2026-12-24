@@ -19,6 +19,7 @@ export function h(tag, props, ...kids) {
 }
 
 const PATHS = {
+  keys: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M18 10h.01M8 14h8',
   smart: 'M3 7h3c5 0 7 10 12 10h3M3 17h3c2 0 3.500-2 5-4.500M18 14l3 3-3 3M17 3l1.200 2.800L21 7l-2.800 1.200L17 11l-1.200-2.800L13 7l2.800-1.200z', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4', sort: 'M4 7h16M4 12h10M4 17h5', pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
   play: 'M8 5v14l11-7z', pause: 'M7 5h3v14H7zM14 5h3v14h-3z', next: 'M5 5l10 7-10 7zM19 5v14', prev: 'M19 5L9 12l10 7zM5 5v14',
   shuffle: 'M3 7h3c5 0 7 10 12 10h3M3 17h3c2 0 3.500-2 5-4.500M14 9c1-1.300 2.300-2 4-2h3M18 4l3 3-3 3M18 14l3 3-3 3',

@@ -258,10 +258,10 @@ function fake() {
     assert.deepEqual((await last(p, 'Lake road'))[1].body, { name: 'Lake road', public: false })
   })
   await test('settings, light theme, mini size', async () => {
-    await p.click('#settings'); await p.waitForSelector('text=Volume levelling'); await p.waitForSelector('text=You have version 1.2.3'); await shot(p, 'settings')
+    await p.click('#settings'); await p.waitForSelector('text=Volume levelling'); await shot(p, 'settings'); await p.click('[role=tab] >> text=App'); await p.waitForSelector('text=You have version 1.2.3'); assert(await p.isHidden('text=Volume levelling')); await p.fill('.settings input[type=search]', 'zzz'); await p.waitForSelector('text=No setting with that name')
     await p.fill('.settings input[type=search]', 'exclusive'); assert.equal(await p.locator('.opt:visible').count(), 1)
     await p.check('.opt:has-text("Exclusive") input'); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'auto', exclusive: true })
-    await p.fill('.settings input[type=search]', ''); await p.click('.looks >> text=Paper'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Paper'); assert.equal(await p.$eval('.opt.wide', e => getComputedStyle(e).color), await p.$eval('body', e => getComputedStyle(e).color))
+    await p.fill('.settings input[type=search]', ''); await p.click('[role=tab] >> text=Look'); await p.click('.settings .pairs [aria-label=Violet]'); await p.waitForSelector('.settings .pairs [aria-label=Violet][aria-pressed=true]'); await p.click('.looks >> text=Paper'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Paper'); assert.equal(await p.$eval('.opt.wide', e => getComputedStyle(e).color), await p.$eval('body', e => getComputedStyle(e).color))
     await go(p, '#/home', '.card'); await shot(p, 'light')
     await p.setViewportSize({ width: 340, height: 600 }); assert(await p.isHidden('main')); assert(await p.isVisible('#play') && await p.isVisible('#mini') && await p.isVisible('#close')); await shot(p, 'mini')
     const r = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])
@@ -277,6 +277,9 @@ function fake() {
     await p.click('#view'); assert(await p.isHidden('#panel')); await p.click('#view'); assert(await p.isVisible('#panel'))
     await p.click('#min'); assert(await last(p, 'minimize'))
     await p.click('text=Update to 9.9.9'); assert(await last(p, 'update_install'))
+  })
+  await test('sign out: goes back to setup', async () => {
+    const q = await open(); await q.waitForSelector('.card'); await go(q, '#/settings/app', 'text=Your Spotify account'); await q.click('text=Sign out'); await q.waitForSelector('#dlg .steps'); assert(await last(q, 'logout')); await q.close()
   })
   await test('customize: looks, darkness, sizes, saved for next time', async () => {
     await p.click('#customize'); await p.click('.looks >> text=Black'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Black')
@@ -311,7 +314,7 @@ function fake() {
     await p.evaluate(() => fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(0), position: { position_ms: 75000, timestamp_ms: Date.now(), speed: 1 }, volume: 62, options: { shuffle: false, repeat: 'off' } })); await go(p, '#/home', '.card'); await p.waitForSelector('#cover canvas'); await p.waitForTimeout(shots ? 900 : 0); await shot(p, 'home-cover')
   })
   await test('video background: plays silent, stops for simple effects, saved', async () => {
-    await p.click('#settings'); await p.click('.opt:has-text("Background") button >> text=Change'); await p.waitForSelector('text=Behind everything')
+    await go(p, '#/settings/look', '.settings .looks'); await p.click('.opt:has-text("Background") button >> text=Change'); await p.waitForSelector('text=Behind everything')
     const clip = Buffer.from(await p.evaluate(() => new Promise(done => {
       const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 320; c.height = 200
       const r = new MediaRecorder(c.captureStream(20), { mimeType: 'video/webm' }), t = setInterval(() => { g.fillStyle = `hsl(${Date.now() / 5 % 360} 60% 45%)`; g.fillRect(0, 0, 320, 200) }, 40)
@@ -337,7 +340,7 @@ function fake() {
   })
   await test('equalizer from settings: one click on, off and preset; own preset can go', async () => {
     const eq = () => last(p, 'set_eq').then(c => c[1].eq)
-    await go(p, '#/settings', '[aria-label=Preset]'); await p.selectOption('[aria-label=Preset]', 'Mine'); assert.equal((await eq()).gains[9], 3); assert(await p.isChecked('.opt [aria-label=Equalizer]'))
+    await go(p, '#/settings/sound', '[aria-label=Preset]'); await p.selectOption('[aria-label=Preset]', 'Mine'); assert.equal((await eq()).gains[9], 3); assert(await p.isChecked('.opt [aria-label=Equalizer]'))
     await p.uncheck('.opt [aria-label=Equalizer]'); assert.equal((await eq()).on, false); assert.equal(await p.locator('#equalizer.on').count(), 0)
     await p.click('.settings >> text=Adjust'); await p.click('#dlg >> text=Mine'); await p.click('text=Delete “Mine”'); assert.equal(await p.locator('#dlg .chip >> text=Mine').count(), 0); await p.click('#dlg >> text=Done')
     await p.waitForFunction(() => document.querySelector('[aria-label=Preset]')?.selectedOptions[0].textContent === 'My own mix')
