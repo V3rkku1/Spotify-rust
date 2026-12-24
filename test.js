@@ -20,7 +20,7 @@ function fake() {
     if (at == '/me/player') return null
     if (at == "/me/player/play" && window.refuse) { window.refuse = 0; throw { status: 404, message: "Device not found" } }
     if (at == '/me/player/devices') return { devices: [{ id: 'dev1', name: 'Kaiku' }] }
-    if (at == '/me/player/recently-played') return { items: range(12, i => ({ track: track(i), played_at: '2026-12-20T18:00:00Z' })) }
+    if (at == '/me/player/recently-played') return { items: range(12, i => ({ track: track(i), played_at: '2026-12-20T18:00:00Z', context: [0, 1, 2, 4].includes(i) ? { type: 'playlist', uri: 'spotify:playlist:' + ['p1', 'p1', 'p8', , 'hidden'][i] } : null })) }
     if (at.startsWith('/me/top/artists')) return { items: A }
     if (at.startsWith('/me/top/tracks')) return { items: range(20, track) }
     if (at == '/me/playlists') return method == 'POST' ? list(7) : paged(u, 4, 50, list)
@@ -92,6 +92,9 @@ function fake() {
     await p.hover('.card'); await p.click('.card .go')
     await p.waitForFunction(() => window.calls.some(c => c[1]?.path?.startsWith('/me/player/play?')))
     assert.equal((await last(p, '/me/player/play'))[1].path, '/me/player/play?device_id=dev1')
+  })
+  await test('jump back in: playlists played from, albums for the rest', async () => {
+    assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('.recent .card a')].map(a => a.hash)), ['#/playlist/p1', '#/playlist/p8', '#/album/al3', '#/album/al4', '#/album/al5', '#/album/al6'])
   })
   await test('Soloist events drive the deck', async () => {
     await p.evaluate(() => {

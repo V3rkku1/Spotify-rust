@@ -172,11 +172,19 @@ const PAGES = {
       recall('/me/player/recently-played?limit=50', 2), recall('/me/playlists?limit=50'), recall('/me/top/artists?limit=10&time_range=short_term', 60),
       recall('/me/top/tracks?limit=10&time_range=short_term', 60), recall('/search?q=tag:new&type=album&limit=10', 60)])
     const val = (r, f) => r.status === 'fulfilled' ? f(r.value) ?? [] : []
-    const albums = new Map(val(recent, r => r.items).map(i => [i.track.album?.uri, i.track.album]))
-    albums.delete(undefined)
+    // What was played from: the playlist, or else the song's album. Spotify hides its own playlists from apps; those show the album too.
+    const from = new Map()
+    for (const { track, context: c } of val(recent, r => r.items)) {
+      const list = c?.type === 'playlist' && c.uri, key = list || track.album?.uri
+      if (key && !from.has(key)) from.set(key, { list, album: track.album })
+    }
+    const mine = val(lists, r => r.items)
+    const jump = await Promise.all([...from.values()].slice(0, 6).map(({ list, album }) => !list ? album
+      : mine.find(p => p?.uri === list) ?? recall(`/playlists/${idOf(list)}?fields=id,uri,type,name,images,owner`, 1440).catch(() => album)))
+    const recents = new Map(jump.filter(Boolean).map(x => [x.uri, x]))
     if ([recent, lists, artists, tracks, fresh].every(r => r.status === 'rejected')) throw recent.reason
     return [h('h1.hello', null, `${hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}${me.display_name ? `, ${me.display_name}` : ''}`),
-      albums.size > 0 && h('section.recent', null, h('h2', null, 'Jump back in', h('a', { href: '#/stats/recent' }, 'See all')), h('.tiles', null, [...albums.values()].slice(0, 6).map(card))),
+      recents.size > 0 && h('section.recent', null, h('h2', null, 'Jump back in', h('a', { href: '#/stats/recent' }, 'See all')), h('.tiles', null, [...recents.values()].map(card))),
       section('Your playlists.lists', val(lists, r => r.items.slice(0, 20)), '#/library/playlists'),
       section('On repeat this month.repeat', val(tracks, r => r.items), '#/stats/short_term'),
       section('Your artists.artists', val(artists, r => r.items)),
