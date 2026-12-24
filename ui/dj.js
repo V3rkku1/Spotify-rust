@@ -112,14 +112,18 @@ export async function request(text) {
 
 const same = t => S.item && (t.uri === S.item.uri || t.name === S.item.name && by(t) === by(S.item))
 const advance = () => next().catch(e => { stop(); toast(e?.message ?? String(e)) })
-setInterval(() => {
-  if (!dj.on || busy || !S.item) return
+const watch = () => {
+  S.awake = dj.on
+  if (!dj.on || busy) return
+  if (!S.item) { if (seen && last) { last = false; advance() } return }
   const at = dj.set.findIndex(same)
   if (at >= 0) {
     seen = true; last = at === dj.set.length - 1
     if (last && S.item.dur - position() < 900) { last = false; advance() }
   } else if (seen) last ? advance() : stop() // past the end of the set, or the listener chose something else
-}, 500)
+}
+setInterval(watch, 500)
+addEventListener('playing', watch) // timers of a hidden window run as rarely as once a minute
 
 export function djPage() {
   const orb = h('.orb', { ariaHidden: 'true' }, h('i'), h('i'), h('i')), text = h('p.says', { role: 'status' }), title = h('p.dim')

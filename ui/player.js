@@ -2,7 +2,7 @@
 import { ambient } from './glass.js'
 import { $, h, icon, toast, act, api, invoke, listen, norm, pic, pick, time, menu, under, hrefOf, write, throttle } from './core.js'
 
-export const S = { item: null, context: null, playing: false, pos: 0, at: 0, speed: 0, volume: 50, shuffle: false, repeat: 'off', device: null, local: false, queue: [], quality: null, liked: false }
+export const S = { item: null, context: null, playing: false, pos: 0, at: 0, speed: 0, volume: 50, shuffle: false, repeat: 'off', device: null, local: false, queue: [], quality: null, liked: false, awake: false }
 export const engine = { state: 'stopped', message: '', paired: false, name: 'Kaiku' }
 const changed = () => dispatchEvent(new Event('playing'))
 export const position = () => Math.min(S.item?.dur || 0, S.pos + (Date.now() - S.at) * S.speed)
@@ -94,7 +94,8 @@ listen('player', ({ payload: e }) => {
 let polling
 export async function poll() {
   clearTimeout(polling)
-  if (!S.local && !document.hidden && signedIn) {
+  // Hidden, only the DJ and "After this track" need to know when a song ends.
+  if (!S.local && (!document.hidden || S.awake || sleepAtEnd) && signedIn) {
     try {
       const p = await api('GET', '/me/player?additional_types=track,episode')
       if (!S.local) {
@@ -323,7 +324,7 @@ function tick() {
   fill($('#seek')); fill($('#vol'))
   $('#pos').textContent = time(position())
 }
-setInterval(() => { if (!document.hidden && S.playing) tick() }, 500)
+setInterval(() => { if (!document.hidden && S.playing && $('#pos').textContent !== time(position())) tick() }, 500)
 addEventListener('playing', draw)
 
 put('#prev', 'prev', true); put('#next', 'next', true); put('#sleep', 'moon'); put('#words', 'mic'); put('#mini', 'mini'); put('#view', 'panel')

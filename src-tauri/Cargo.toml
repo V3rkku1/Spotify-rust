@@ -14,7 +14,7 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "http2", "charset", "system-proxy"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "gzip", "http2", "charset", "system-proxy"] }
 tokio = { version = "1", features = ["net", "process", "io-util", "time", "sync", "rt", "macros"] }
 tokio-tungstenite = "0.28"
 futures-util = "0.3"
@@ -28,6 +28,7 @@ tauri = { version = "2", features = ["tray-icon"] }
 
 [target.'cfg(windows)'.dependencies]
 wasapi = "0.28"
+webview2-com = "0.39" # the version Tauri uses
 windows = { version = "0.62", features = ["Win32_Media_Audio", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]

@@ -216,8 +216,31 @@ mod tests {
 
 static SHOWN: AtomicBool = AtomicBool::new(false);
 
+/// WebView2 isn't told when its window is hidden or minimized. Asleep, the page stops drawing and gives memory back.
+fn awake(app: &AppHandle, on: bool) {
+    static NOW: AtomicBool = AtomicBool::new(true);
+    if NOW.swap(on, Ordering::Relaxed) == on {
+        return;
+    }
+    #[cfg(windows)]
+    if let Some(w) = app.get_webview_window("main") {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2_19};
+        let _ = w.with_webview(move |v| unsafe {
+            let c = v.controller();
+            let _ = c.SetIsVisible(on);
+            // Older WebView2 versions can't do this.
+            if let Ok(page) = c.CoreWebView2().and_then(|p| windows::core::Interface::cast::<ICoreWebView2_19>(&p)) {
+                let _ = page.SetMemoryUsageTargetLevel(if on { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW });
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
 fn show(app: &AppHandle) {
     SHOWN.store(true, Ordering::Relaxed);
+    awake(app, true);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show().and_then(|_| w.unminimize()).and_then(|_| w.set_focus());
     }
@@ -343,12 +366,17 @@ fn main() {
             Ok(())
         })
         .on_window_event(|win, e| {
+            // A minimized window reports no size.
+            if let tauri::WindowEvent::Resized(size) = e {
+                awake(win.app_handle(), size.width > 0);
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = e
                 && cfg!(not(target_os = "linux"))
                 && win.state::<Config>().get().tray
             {
                 api.prevent_close();
                 let _ = win.hide();
+                awake(win.app_handle(), false);
             }
         })
         .invoke_handler(tauri::generate_handler![

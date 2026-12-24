@@ -75,7 +75,7 @@ export function get(path, minutes = 10) {
   const hit = cache.get(path)
   if (hit && hit.until > Date.now()) return hit.value
   const value = api('GET', path)
-  if (cache.size > 300) cache.delete(cache.keys().next().value)
+  if (cache.size > 100) cache.delete(cache.keys().next().value)
   cache.set(path, { value, until: Date.now() + minutes * 60e3 })
   value.catch(() => cache.delete(path))
   return value

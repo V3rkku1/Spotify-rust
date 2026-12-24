@@ -132,10 +132,11 @@ function pager(box, first, read, render) {
       if (!next) { watch.disconnect(); end.remove() }
     }
     // Re-observing fires again if the end is still in view.
-    watch.unobserve(end); watch.observe(end)
+    if (el.isConnected) { watch.unobserve(end); watch.observe(end) }
   })()
   const watch = new IntersectionObserver(e => { if (e.at(-1).isIntersecting) more().catch(() => {}) }, { root: page, rootMargin: '600px' })
   watch.observe(end)
+  el.stop = () => watch.disconnect()
   el.all = async () => { while (next) await more() }
   return el
 }
@@ -550,6 +551,8 @@ addEventListener('library', shelf)
 const win = window.__TAURI__.window.getCurrentWindow()
 let visit = 0, here
 const spots = new Map() // how far each visited page was scrolled, for Back and Forward
+// Left running, a list's observer keeps the whole list in memory.
+const swap = (...kids) => { for (const e of page.children) e.stop?.(); page.replaceChildren(...kids) }
 async function route() {
   const mine = ++visit
   if (here && page.ariaBusy !== 'true') spots.set(here, page.scrollTop)
@@ -561,13 +564,13 @@ async function route() {
   $('#words').classList.toggle('on', name === 'lyrics')
   // Fast pages swap straight in. Slow ones show placeholders.
   page.ariaBusy = 'true'
-  const slow = setTimeout(() => page.replaceChildren(wait()), 180)
+  const slow = setTimeout(() => swap(wait()), 180)
   let kids
   try { kids = await (PAGES[name] ?? PAGES.home)(...args) } catch (e) { kids = [empty(e?.message ?? String(e), h('button.quiet', { onclick: route }, 'Try again'))] }
   clearTimeout(slow)
   if (mine !== visit) return
   page.ariaBusy = null
-  page.replaceChildren(...kids.flat().filter(Boolean))
+  swap(...kids.flat().filter(Boolean))
   if (!history.state) history.replaceState(crypto.randomUUID(), '')
   here = history.state
   const spot = page.scrollTop = spots.get(here) ?? 0
