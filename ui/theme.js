@@ -51,7 +51,7 @@ export function clean(p) {
 
 const READY = {
   Kaiku: {},
-  Aurora: { back: 'aurora', match: true, accent: '#b78bff', accent2: '#ff7ad9', base: '#08070f', ink: '#ffffff', dark: 0, glow: 60, frame: 'aurora', hover: 'tilt', turn: 'fly', spark: 'stars', rest: true, round: 110, cards: 175 },
+  Aurora: { back: 'aurora', match: true, accent: '#b78bff', accent2: '#ff7ad9', base: '#08070f', ink: '#ffffff', dark: 0, glow: 60, frame: 'aurora', hover: 'tilt', turn: 'fly', rest: true, round: 110, cards: 175 },
   Graphite: { back: 'plain', base: '#1c1c1e', panel: '#2c2c2e', ink: '#f5f5f7', accent: '#ff375f', accent2: '#64d2ff', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
   Silver: { theme: 'light', back: 'plain', base: '#ffffff', panel: '#f2f2f7', ink: '#1d1d1f', accent: '#d70015', accent2: '#0071e3', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
   Minimal: { back: 'plain', base: '#0c0c0e', panel: '#0c0c0e', ink: '#ededf0', accent: '#f4f4f5', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'news', 'verse', 'stats', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
@@ -162,7 +162,7 @@ addEventListener('pointermove', e => {
   if (pic !== leaning) { leaning?.style.removeProperty('transform'); leaning = pic }
   if (!pic) return
   const r = pic.parentNode.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = Math.min(1, (e.clientY - r.top) / r.width)
-  pic.style.transform = `perspective(600px) rotateX(${(.5 - y) * 22}deg) rotateY(${(x - .5) * 22}deg) translateZ(18px)`
+  pic.style.transform = `perspective(600px) rotateX(${(.5 - y) * 10}deg) rotateY(${(x - .5) * 10}deg) translateZ(18px)`
   pic.style.setProperty('--x', x * 100 + '%'); pic.style.setProperty('--y', y * 100 + '%')
 })
 addEventListener('click', e => { flying = e.target.closest?.('.card a, #shelf .item')?.querySelector('.pic') }, true)

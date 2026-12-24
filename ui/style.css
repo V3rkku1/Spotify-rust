@@ -607,13 +607,17 @@ dialog>input[type=search]{width:100%;margin-bottom:10px}
 /* ---- aurora: light through dark glass. Nothing here blurs what moves; the sky is soft by itself. */
 #sky{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
 #sky:not([hidden])~#cover{display:none}
-[data-frame=aurora]{--glass:#0a081466;--deep:#120f20f2;--raise:#ffffff14;--line:#ffffff1f;--edge:linear-gradient(135deg,color-mix(in srgb,var(--accent),transparent 25%),#ffffff1c 32%,#ffffff0d 62%,color-mix(in srgb,var(--accent2),transparent 35%));--fire:linear-gradient(100deg,var(--accent2),var(--accent))}
-[data-frame=aurora] :is(.glass:not(#q),.cards section){border:1px solid transparent;background:linear-gradient(var(--glass),var(--glass)) padding-box,var(--edge) border-box;box-shadow:0 24px 60px -24px #000c}
-[data-frame=aurora] :is(#menu,dialog){background:linear-gradient(var(--deep),var(--deep)) padding-box,var(--edge) border-box!important}
-[data-frame=aurora] #dock{--glass:#0b0916f5;background-color:transparent;backdrop-filter:none!important;box-shadow:0 18px 60px -12px color-mix(in srgb,var(--accent),transparent 45%),0 4px 18px #0008}
-[data-frame=aurora] h1{font-size:46px;font-weight:800;letter-spacing:-.045em;line-height:1.08;padding-bottom:.08em;width:fit-content;background:linear-gradient(100deg,#fff 20%,var(--accent) 75%,var(--accent2));background-clip:text;color:transparent}
+[data-frame=aurora]{--glass:#0a081466;--deep:#120f20f2;--raise:#ffffff14;--line:#ffffff1f}
+[data-frame=aurora] :is(#side,#panel){background:none;border-color:transparent;box-shadow:none}
+[data-frame=aurora] .cards section{background:var(--raise);border:0;box-shadow:none}
+[data-frame=aurora] :is(#menu,dialog){background:var(--deep)!important;border-color:var(--line)}
+[data-frame=aurora] #dock{background:#0d0c13f5;border-color:transparent;backdrop-filter:none!important;box-shadow:none}
+/* What you rarely need steps back until the mouse comes near. */
+[data-frame=aurora] :is(#tools,#shuffle,#repeat){transition:opacity .4s}
+[data-frame=aurora] #dock:not(:hover,:focus-within) :is(#tools,#shuffle:not(.on),#repeat:not(.on)){opacity:.5}
+[data-frame=aurora] h1{font-size:42px;font-weight:720;letter-spacing:-.04em;line-height:1.1;padding-bottom:.08em;width:fit-content}
 [data-frame=aurora] #maker h1{font-size:30px}
-[data-frame=aurora] h2{font-size:21px;font-weight:740}
+[data-frame=aurora] h2{font-size:18px;font-weight:660}
 [data-frame=aurora] :is(#upnext,dialog) h2{font-size:16px}
 [data-frame=aurora] .kind{letter-spacing:.14em;text-transform:uppercase;font-size:11px}
 [data-frame=aurora] .hero::before{display:none}
@@ -625,23 +629,20 @@ dialog>input[type=search]{width:100%;margin-bottom:10px}
 [data-frame=aurora] :is(.round .pic,.pic.round){border-radius:50%}
 [data-frame=aurora] .hero.wide .pic,[data-frame=aurora] .tiles .pic{border-radius:0}
 [data-frame=aurora] :is(.track,.item,#places a){transition:background .2s}
-[data-frame=aurora] :is(#places a,.item)[aria-current],[data-frame=aurora] .track.playing{background:linear-gradient(90deg,color-mix(in srgb,var(--accent),transparent 68%),transparent 85%);box-shadow:inset 2px 0 var(--accent)}
-[data-frame=aurora] :is(.solid,.card .go){background:var(--fire);box-shadow:0 8px 26px -6px var(--accent)}
-[data-frame=aurora] .solid:hover:not(:disabled){background:var(--fire);filter:brightness(1.12)}
+[data-frame=aurora] :is(.item[aria-current],.track.playing){background:var(--raise)}
+[data-frame=aurora] :is(.solid,.card .go,#play){background:#fff;color:#0b0a10;box-shadow:none}
+[data-frame=aurora] .solid:hover:not(:disabled){background:#fff;filter:none;scale:1.04}
 [data-frame=aurora] input[type=range]::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--accent2),var(--accent) var(--fill,0%),var(--track) var(--fill,0%))}
 [data-frame=aurora] #bands input::-webkit-slider-runnable-track{background:var(--line)}
-[data-frame=aurora] input[type=range]::-webkit-slider-thumb{box-shadow:0 0 14px 2px var(--accent)}
+[data-frame=aurora] input[type=range]::-webkit-slider-thumb{box-shadow:none}
 [data-frame=aurora] .stick::before{border-radius:calc(18px*var(--round,1))}
 @container scroll-state(stuck:top){[data-frame=aurora] .stick::before{background:#0c0a17f0}}
-/* The play button wears a ring of light that turns while music plays. */
-[data-frame=aurora] #play{position:relative;width:46px;height:46px;background:#0c0a17;color:#fff;box-shadow:0 0 30px -4px var(--accent)}
-[data-frame=aurora] #play::before{content:"";position:absolute;inset:-3px;border-radius:50%;background:conic-gradient(var(--accent),var(--accent2),#fff,var(--accent));-webkit-mask:radial-gradient(closest-side,#0000 calc(100% - 4px),#000 calc(100% - 3px))}
-[data-frame=aurora] .going #play::before{animation:spin 3.5s linear infinite}
+[data-frame=aurora] #play{width:44px;height:44px}
 @keyframes spin{to{rotate:1turn}}
 /* 3D covers with a light that follows the mouse */
 [data-hover=tilt] .card:hover{background:none}
 [data-hover=tilt] .card .pic{position:relative;transition:transform .18s ease-out,box-shadow .3s}
-[data-hover=tilt] .card:hover .pic{box-shadow:0 28px 50px -16px color-mix(in srgb,var(--accent),transparent 35%),0 10px 24px #0008}
+[data-hover=tilt] .card:hover .pic{box-shadow:0 18px 36px -10px #000a}
 [data-hover=tilt] .card:not(.tiles *) .pic::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at var(--x,50%) var(--y,0%),#ffffff73,transparent 55%);opacity:0;transition:opacity .25s}
 [data-hover=tilt] .card:hover .pic::after{opacity:1}
 [data-hover=tilt] .card .go{z-index:1}
@@ -653,34 +654,34 @@ dialog>input[type=search]{width:100%;margin-bottom:10px}
 ::view-transition-group(cover){animation-duration:.55s;animation-timing-function:cubic-bezier(.3,1.15,.4,1)}
 ::view-transition-group(root){animation-duration:.35s}
 /* Full screen: the record slides out of its cover and spins. */
-[data-frame=aurora] .zen:not(.words) #art{position:relative;overflow:visible;background:none;box-shadow:none;translate:-21% 0;width:min(54vh,44vw);flex-basis:min(54vh,44vw);-webkit-box-reflect:below 6px linear-gradient(transparent 82%,#0003)}
-[data-frame=aurora] .zen #art img{border-radius:calc(14px*var(--round,1));box-shadow:0 40px 110px -20px var(--accent),0 10px 40px #000a}
+[data-frame=aurora] .zen:not(.words) #art{position:relative;overflow:visible;background:none;box-shadow:none;translate:-21% 0;width:min(54vh,44vw);flex-basis:min(54vh,44vw)}
+[data-frame=aurora] .zen #art img{border-radius:calc(14px*var(--round,1));box-shadow:0 24px 70px #000a}
 [data-frame=aurora] .zen:not(.words) #art img{position:relative;z-index:1}
 [data-frame=aurora] .zen:not(.words) #art::before{content:"";position:absolute;inset:3%;left:auto;width:94%;border-radius:50%;translate:50% 0;background:radial-gradient(circle,#0a0a0d 0 2%,var(--accent) 2.4% 16%,#0a0a0d 16.5% 18%,transparent 18.5%),conic-gradient(#fff0,#ffffff30 8%,#fff0 18% 42%,#ffffff24 55%,#fff0 66%),repeating-radial-gradient(circle,#15151b 0 2px,#0a0a0d 2px 4px);box-shadow:0 20px 60px #000b;animation:out .9s cubic-bezier(.2,.9,.25,1) backwards}
 [data-frame=aurora] .going.zen:not(.words) #art::before{animation:out .9s cubic-bezier(.2,.9,.25,1) backwards,spin 3.6s linear infinite}
 @keyframes out{from{translate:0 0}}
 [data-frame=aurora] .zen #panel{background:none;border:0;box-shadow:none}
 [data-frame=aurora] .zen #big{position:relative;padding-top:34px}
-[data-frame=aurora] .zen #big b{font-size:clamp(34px,5vw,68px);font-weight:820;letter-spacing:-.045em;line-height:1.1;padding-bottom:.08em;background:linear-gradient(100deg,#fff 25%,var(--accent),var(--accent2));background-clip:text;color:transparent}
+[data-frame=aurora] .zen #big b{font-size:clamp(30px,3.6vw,52px);font-weight:720;letter-spacing:-.04em;line-height:1.1;padding-bottom:.08em}
 /* Everything moves, on springs. Only transform and opacity change, which the graphics card does by itself. */
 [data-frame=aurora]{--spring:linear(0,.009,.035 2.1%,.141,.281 6.7%,.723 12.9%,.938 16.7%,1.017,1.077,1.121,1.149 24.3%,1.163,1.154 29.9%,1.017 43.1%,.991,.977 51%,.975 57.1%,.997 69.8%,1.003 76.9%,1)}
-[data-frame=aurora] h1{animation:sweep .9s cubic-bezier(.3,.7,.2,1)}
-@keyframes sweep{from{mask:linear-gradient(100deg,#000 45%,#0000 56%) 100% 0/250% 100%}to{mask:linear-gradient(100deg,#000 45%,#0000 56%) 0 0/250% 100%}}
+[data-frame=aurora] h1{animation:lift .8s cubic-bezier(.2,.9,.25,1)}
+@keyframes lift{from{clip-path:inset(0 0 100%);translate:0 .7em}to{clip-path:inset(0 0 -10%)}}
 [data-frame=aurora] :is(nav,#dock,#places,#side,#panel) button svg,[data-frame=aurora] #places svg{transition:scale .6s var(--spring),rotate .6s var(--spring)}
-[data-frame=aurora] :is(nav,#dock,#side,#panel) button:hover svg,[data-frame=aurora] #places a:hover svg{scale:1.22;rotate:-7deg}
+[data-frame=aurora] :is(nav,#dock,#side,#panel) button:hover svg,[data-frame=aurora] #places a:hover svg{scale:1.12}
 [data-frame=aurora] button{transition:scale .5s var(--spring)}
 [data-frame=aurora] button:active{scale:.88}
 [data-frame=aurora] :is(.track,.item) .pic{transition:scale .5s var(--spring),rotate .5s var(--spring)}
-[data-frame=aurora] :is(.track,.item):hover .pic{scale:1.14;rotate:-3deg}
+[data-frame=aurora] :is(.track,.item):hover .pic{scale:1.08}
 [data-frame=aurora] #menu:popover-open{animation:pop .5s var(--spring);transform-origin:20% 0}
 [data-frame=aurora] dialog[open]{animation:pop .6s var(--spring)}
 @keyframes pop{from{opacity:0;scale:.8}}
-/* A new song: its cover turns over and its name lands. */
+/* A new song slides in from the right. */
 [data-frame=aurora] #thumb .pic{animation:flip .9s var(--spring)}
 [data-frame=aurora] #art img{animation:flip 1.1s var(--spring)}
 [data-frame=aurora] #big :is(b,p){animation:rise .7s cubic-bezier(.2,.9,.25,1) backwards}
 [data-frame=aurora] #big p{animation-delay:.08s}
-@keyframes flip{from{opacity:0;transform:perspective(900px) rotateY(-120deg) scale(.7)}}
+@keyframes flip{from{opacity:0;translate:28% 0;scale:.88}}
 [data-frame=aurora] .line.now{transition:opacity .3s,scale .7s var(--spring)}
 /* Pages: the old one falls back, the new one comes up. The player stays in front. */
 [data-frame=aurora] #page{view-transition-name:page}
@@ -695,13 +696,13 @@ dialog>input[type=search]{width:100%;margin-bottom:10px}
 /* Scrolling: rows stand up as they come in, and covers turn away at the ends of a row. */
 @supports(animation-timeline:view()){
 [data-frame=aurora] #page>section:has(>.row1){animation:stand linear backwards;animation-timeline:view();animation-range:entry 0% entry 55%}
-@keyframes stand{from{opacity:.15;transform:perspective(900px) translateY(70px) rotateX(-24deg) scale(.94)}}
+@keyframes stand{from{opacity:0;transform:translateY(46px)}}
 [data-frame=aurora] #page .row1 .card{animation:rise .65s cubic-bezier(.2,.9,.25,1) backwards,in linear backwards,away linear forwards;animation-delay:calc(min(sibling-index(),14)*38ms),0s,0s;animation-timeline:auto,view(inline),view(inline);animation-range:normal,entry,exit}
-@keyframes in{from{transform:perspective(700px) rotateY(-50deg) scale(.8)}}
-@keyframes away{to{transform:perspective(700px) rotateY(50deg) scale(.8)}}
+@keyframes in{from{transform:scale(.86)}}
+@keyframes away{to{transform:scale(.86)}}
 }
 /* A page with a cover takes its colors, also on buttons. The player keeps the song's. */
-[data-frame=aurora] #page.tinted{--accent:oklch(from var(--glow) .76 min(c,.15) h);--accent2:oklch(from var(--glow2) .72 min(c,.15) h);--fire:linear-gradient(100deg,var(--accent2),var(--accent))}
+[data-frame=aurora] #page.tinted{--accent:oklch(from var(--glow) .76 min(c,.15) h);--accent2:oklch(from var(--glow2) .72 min(c,.15) h)}
 /* Artists: the photo fills the top, melts into the page and moves slower than the text. */
 [data-frame=aurora] .hero.wide{overflow:clip;min-height:min(66vh,620px);margin:-8px -10px 14px;padding:22px 26px;border-radius:0}
 [data-frame=aurora] .hero.wide .pic{background:none;mask:linear-gradient(#000 45%,#0000)}
@@ -748,12 +749,6 @@ dialog>input[type=search]{width:100%;margin-bottom:10px}
 [data-frame=aurora] .card:not(.round,.tiles *,.flow *):hover{z-index:2}
 [data-frame=aurora] .card:not(.round,.tiles *,.flow *) a::before{content:"";position:absolute;z-index:-1;inset:14px 14px auto;aspect-ratio:1;border-radius:50%;opacity:0;background:radial-gradient(circle,#0a0a0d 0 3%,var(--accent) 3.5% 17%,#0a0a0d 17.5% 19%,transparent 19.5%),conic-gradient(#fff0,#ffffff38 8%,#fff0 18% 42%,#ffffff2b 55%,#fff0 66%),repeating-radial-gradient(circle,#1a1a22 0 2px,#0a0a0d 2px 4px);transition:translate .6s var(--spring),opacity .15s}
 [data-frame=aurora] .card:not(.round,.tiles *,.flow *):hover a::before{opacity:1;translate:30% 0;animation:spin 3s linear infinite}
-/* Playing: a light runs along the song's row, and rings leave the play button. */
-[data-frame=aurora] .track.playing{position:relative;overflow:hidden}
-[data-frame=aurora] .going .track.playing::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 42%,color-mix(in srgb,var(--accent),transparent 62%) 50%,transparent 58%);animation:run 4.5s ease-in-out infinite}
-@keyframes run{from{transform:translateX(-60%)}60%,to{transform:translateX(60%)}}
-[data-frame=aurora] #play::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--accent);opacity:0;pointer-events:none}
-[data-frame=aurora] .going #play::after{animation:ring 2.4s ease-out infinite}
 /* The played part of the song is a wave that rolls while music plays. */
 #wave{display:none}
 @supports(anchor-name:--seek){
@@ -762,12 +757,29 @@ dialog>input[type=search]{width:100%;margin-bottom:10px}
 [data-frame=aurora]:not(.lite) #wave{display:block;position:absolute;position-anchor:--seek;left:anchor(left);right:anchor(right);top:calc(anchor(center) - 7px);height:14px;pointer-events:none}
 #wave b{display:block;width:var(--fill,0%);height:100%;overflow:hidden}
 #wave b::before{content:"";display:block;height:100%;margin-right:-32px;background:linear-gradient(90deg,var(--accent2),var(--accent));mask:url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="14"><path d="M-8 7q8-9 16 0t16 0 16 0" fill="none" stroke="red" stroke-width="3"/></svg>') repeat-x;scale:1 .3;transition:scale .6s var(--spring)}
-.going #wave b::before{scale:1;animation:roll 1.1s linear infinite}
+.going #wave b::before{scale:1;animation:roll 2s steps(24) infinite}
 @keyframes roll{from{transform:translateX(-32px)}}
 }
-/* A shooting star now and then. */
-[data-frame=aurora] body::before{content:"";position:fixed;z-index:-1;top:12%;left:0;width:190px;height:2px;border-radius:9px;background:linear-gradient(90deg,transparent,#fff);opacity:0;animation:comet 17s 4s linear infinite}
-@keyframes comet{0%{opacity:0;transform:translate(8vw,0) rotate(16deg)}.6%{opacity:.9}5%{opacity:0;transform:translate(88vw,23vw) rotate(16deg)}to{opacity:0;transform:translate(88vw,23vw) rotate(16deg)}}
+/* One soft shape marks the place you are at. It glides to the one you point at, and back. */
+@supports(anchor-name:--here){
+[data-frame=aurora] #places{position:relative;isolation:isolate}
+[data-frame=aurora] #places a{background:none;box-shadow:none}
+[data-frame=aurora] #places::before{content:"";position:absolute;z-index:-1;position-anchor:--here;inset:anchor(top) anchor(right) anchor(bottom) anchor(left);border-radius:calc(14px*var(--round,1));background:var(--raise);transition:inset .55s var(--spring),opacity .2s}
+[data-frame=aurora] #places:not(:has([aria-current],a:hover))::before{opacity:0}
+[data-frame=aurora] #places a[aria-current],[data-frame=aurora] #places a:hover{anchor-name:--here}
+[data-frame=aurora] #places:has(a:hover) a:not(:hover){anchor-name:none}
+}
+[data-frame=aurora] #page .bar a.chip[aria-current]{view-transition-name:chip}
+::view-transition-group(chip){animation-duration:.45s;animation-timing-function:cubic-bezier(.3,1.25,.4,1)}
+/* Point at one cover and the others step back. */
+[data-frame=aurora] .row1:not(.flow *) .card{transition:opacity .35s,translate .2s,scale .2s}
+[data-frame=aurora] .row1:has(.card:hover) .card:not(:hover){opacity:.4}
+/* Buttons answer: play and pause turn into each other, and a saved song sends out a ring. */
+[data-frame=aurora] #play svg{animation:turn .5s var(--spring)}
+@keyframes turn{from{opacity:0;scale:.3;rotate:-90deg}}
+[data-frame=aurora] #like{position:relative}
+[data-frame=aurora] #like.on svg{animation:pop .6s var(--spring)}
+[data-frame=aurora] #like.on::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--accent);opacity:0;pointer-events:none;animation:ring .7s ease-out}
 #silk{position:fixed;inset:auto 0 0;width:100%;height:50%;z-index:-1;pointer-events:none}
 .lite[data-frame=aurora] .line{filter:none}
 .lite[data-frame=aurora] *,.lite[data-frame=aurora] ::before,.lite[data-frame=aurora] ::after{animation:none!important}
