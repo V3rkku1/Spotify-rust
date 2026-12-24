@@ -3,23 +3,34 @@
 #[cfg(windows)]
 mod imp {
     use windows::Win32::{
-        Foundation::HWND,
-        Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTONEAREST, MonitorFromWindow},
-        UI::{
-            Shell::{QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState},
-            WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
-        },
+        Foundation::{HWND, RECT},
+        Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
+        UI::WindowsAndMessaging::{GWL_STYLE, GetForegroundWindow, GetShellWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsZoomed, WS_CAPTION},
     };
 
-    /// The screen it fills. Not for Kaiku's own full screen.
+    /// The screen it fills. Not for Kaiku's own full screen, or the desktop.
+    /// SHQueryUserNotificationState can't tell: during "do not disturb", which games turn on, it says only that.
     fn screen() -> Option<HMONITOR> {
+        let owner = |w| {
+            let mut id = 0;
+            unsafe { GetWindowThreadProcessId(w, Some(&mut id)) };
+            id
+        };
         unsafe {
-            if ![QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN].contains(&SHQueryUserNotificationState().ok()?) {
+            let front = GetForegroundWindow();
+            if [0, std::process::id(), owner(GetShellWindow())].contains(&owner(front)) {
                 return None;
             }
-            let (front, mut owner) = (GetForegroundWindow(), 0);
-            GetWindowThreadProcessId(front, Some(&mut owner));
-            (owner != 0 && owner != std::process::id()).then(|| MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST))
+            // A maximized window covers a screen without a taskbar too, but has a title bar.
+            if IsZoomed(front).as_bool() && GetWindowLongW(front, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 {
+                return None;
+            }
+            let on = MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST);
+            let (mut w, mut m) = (RECT::default(), MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() });
+            GetWindowRect(front, &mut w).ok()?;
+            GetMonitorInfoW(on, &mut m).ok().ok()?;
+            let m = m.rcMonitor;
+            (w.left <= m.left && w.top <= m.top && w.right >= m.right && w.bottom >= m.bottom).then_some(on)
         }
     }
 
@@ -33,27 +44,16 @@ mod imp {
     fn sees_a_full_screen_app() {
         use std::{process::Command, thread::sleep, time::Duration};
         let until = |there: bool| (0..60).any(|_| screen().is_some() == there || { sleep(Duration::from_millis(500)); false });
-        let about = || unsafe {
-            use windows::Win32::{Foundation::RECT, Graphics::Gdi::{GetMonitorInfoW, MONITORINFO}, UI::WindowsAndMessaging::{GetClassNameW, GetWindowRect, GetWindowTextW}};
-            let front = GetForegroundWindow();
-            let (mut class, mut title, mut r, mut m) = ([0u16; 99], [0u16; 99], RECT::default(), MONITORINFO { cbSize: 40, ..Default::default() });
-            let (c, t) = (GetClassNameW(front, &mut class) as usize, GetWindowTextW(front, &mut title) as usize);
-            let _ = GetWindowRect(front, &mut r);
-            let _ = GetMonitorInfoW(MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST), &mut m);
-            format!("{:?} class {} title {} at {r:?} on {:?}", SHQueryUserNotificationState(), String::from_utf16_lossy(&class[..c]), String::from_utf16_lossy(&title[..t]), m.rcMonitor)
-        };
-        eprintln!("before: {}", about());
-        until(false);
-        let form = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form -Property @{ FormBorderStyle = 'None'; WindowState = 'Maximized'; TopMost = $true }; $f.Add_Shown({ $f.Activate() }); [void]$f.ShowDialog()";
-        let mut app = Command::new("powershell").args(["-NoProfile", "-Command", form]).spawn().unwrap();
-        let seen = until(true);
-        sleep(Duration::from_secs(6));
-        eprintln!("during: {}", about());
-        app.kill().unwrap();
-        assert!(seen);
-        until(false);
-        eprintln!("after: {}", about());
-        panic!("look");
+        // Over the whole screen, and with a title bar as any maximized window.
+        for (border, full) in [("None", true), ("Sizable", false)] {
+            assert!(until(false));
+            let form = format!("Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form -Property @{{ FormBorderStyle = '{border}'; WindowState = 'Maximized'; TopMost = $true }}; $f.Add_Shown({{ $f.Activate() }}); [void]$f.ShowDialog()");
+            let mut app = Command::new("powershell").args(["-NoProfile", "-Command", &form]).spawn().unwrap();
+            let seen = if full { until(true) } else { sleep(Duration::from_secs(8)); screen().is_some() };
+            app.kill().unwrap();
+            assert_eq!(seen, full, "{border}");
+        }
+        assert!(until(false));
     }
 }
 
