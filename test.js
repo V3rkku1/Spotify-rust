@@ -410,7 +410,7 @@ function fake() {
     await p.click('#back'); await p.waitForFunction(() => Math.abs(document.querySelector('#page').scrollTop - 900) < 3)
   })
   await test('a list that was left is freed', async () => {
-    await go(p, '#/playlist/p1', '.hero'); await p.waitForFunction(() => !!document.querySelector('#page .track')); await p.evaluate(() => { window.gone = new WeakRef(document.querySelector('#page .track')) }); await go(p, '#/home', '.card')
+    await go(p, '#/playlist/p1', '.hero'); await p.waitForFunction(() => !!document.querySelector('#page .track')); await p.click('#page .track .len', { modifiers: ['Control'] }); await p.waitForSelector('.picks'); await p.evaluate(() => { window.gone = new WeakRef(document.querySelector('#page .track')) }); await go(p, '#/home', '.card')
     const c = await p.context().newCDPSession(p); await c.send('HeapProfiler.collectGarbage'); assert.equal(await p.evaluate(() => !gone.deref()), true)
   })
   await test('moving around: shaky clicks, leaving a search, window can be dragged', async () => {

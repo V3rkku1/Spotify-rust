@@ -90,8 +90,9 @@ export function lyricsPage() {
 
 /** The line being sung and the next two. Nothing is looked up while the card can't be seen. */
 export function lyricsCard(box) {
-  let track, lines = [], active
-  setInterval(async () => {
+  let track, lines = [], active, timer
+  /** Shows what's due and returns when to look again: polling often made the whole page restyle. */
+  const show = async () => {
     if (document.hidden || !box.checkVisibility()) return
     const t = S.item
     if (t?.uri !== track) {
@@ -102,9 +103,12 @@ export function lyricsCard(box) {
       const r = await load(t).catch(() => null)
       if (track === t.uri && r?.synced) lines = parse(r.synced)
     }
-    const at = lines.findLastIndex(l => l.at <= position() + 150)
-    if (!lines.length || at === active) return
+    if (!lines.length) return
+    const now = position() + 150, at = lines.findLastIndex(l => l.at <= now)
+    if (at !== active) box.replaceChildren(h('a', { href: '#/lyrics', title: 'Lyrics' }, [0, 1, 2].map(i => h('p', null, at + i < 0 ? '♪' : lines[at + i] ? lines[at + i].text || '♪' : ''))))
     active = at
-    box.replaceChildren(h('a', { href: '#/lyrics', title: 'Lyrics' }, [0, 1, 2].map(i => h('p', null, at + i < 0 ? '♪' : lines[at + i] ? lines[at + i].text || '♪' : ''))))
-  }, 250)
+    return S.playing && lines[at + 1]?.at - now + 10
+  }
+  const run = async () => { const wait = await show(); clearTimeout(timer); timer = setTimeout(run, Math.min(wait || 2000, 2000)) }
+  addEventListener('playing', run); run()
 }

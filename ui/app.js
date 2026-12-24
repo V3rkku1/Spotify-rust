@@ -797,7 +797,7 @@ const win = window.__TAURI__.window.getCurrentWindow()
 let visit = 0, here
 const spots = new Map() // how far each visited page was scrolled, for Back and Forward
 // Left running, a list's observer keeps the whole list in memory.
-const swap = (...kids) => { anchor = null; for (const e of page.children) e.stop?.(); page.replaceChildren(...kids) }
+const swap = (...kids) => { anchor = null; picks.replaceChildren(); for (const e of page.children) e.stop?.(); page.replaceChildren(...kids) }
 async function route() {
   const mine = ++visit
   if (here && page.ariaBusy !== 'true') spots.set(here, page.scrollTop)
