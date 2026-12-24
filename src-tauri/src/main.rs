@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod autostart;
 mod eq;
+mod game;
 mod lyrics;
 mod soloist;
 mod spotify;
@@ -13,7 +14,7 @@ use soloist::{Settings, Soloist};
 use spotify::{ApiError, Spotify, write_private};
 use std::{path::PathBuf, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, WebviewWindow};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
@@ -41,7 +42,7 @@ impl Config {
 async fn status(sp: State<'_, Spotify>, p: State<'_, Soloist>, cfg: State<'_, Config>) -> Result<Value, ()> {
     let (client_id, logged_in) = sp.status().await;
     let s = cfg.get();
-    Ok(json!({"version": env!("CARGO_PKG_VERSION"), "client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "autostart": autostart::get("Kaiku"), "stand_in": cfg!(windows).then_some(s.stand_in), "eq": p.eq.get(), "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
+    Ok(json!({"version": env!("CARGO_PKG_VERSION"), "client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "autostart": autostart::get("Kaiku"), "stand_in": cfg!(windows).then_some(s.stand_in), "game": cfg!(windows).then_some(s.game), "eq": p.eq.get(), "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
 }
 
 #[tauri::command]
@@ -110,6 +111,11 @@ fn set_autostart(on: bool) -> Result<(), String> {
 #[tauri::command]
 fn set_tray(cfg: State<'_, Config>, on: bool) -> Result<(), String> {
     cfg.change(|s| s.tray = on).map(drop)
+}
+
+#[tauri::command]
+fn set_game(cfg: State<'_, Config>, on: bool) -> Result<(), String> {
+    cfg.change(|s| s.game = on).map(drop)
 }
 
 #[tauri::command]
@@ -259,6 +265,34 @@ fn awake(app: &AppHandle, on: bool) {
     let _ = app;
 }
 
+/// Gaming mode. Behind a game Kaiku sleeps, on another screen it only drops its effects, and a few keys work from inside the game.
+#[cfg_attr(not(windows), allow(dead_code))]
+async fn watch_games(app: AppHandle) {
+    const KEYS: [Code; 5] = [Code::Space, Code::ArrowLeft, Code::ArrowRight, Code::ArrowUp, Code::ArrowDown];
+    let (mut on, mut behind) = (false, false);
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        let Some(w) = app.get_webview_window("main") else { continue };
+        let game = if app.state::<Config>().get().game { game::running(&w) } else { None };
+        if game.is_some() != on {
+            on = !on;
+            let _ = app.emit("game", on);
+            for key in KEYS.map(|k| Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), k)) {
+                // The game or another app may hold one. The others still work.
+                let _ = if on { app.global_shortcut().register(key) } else { app.global_shortcut().unregister(key) };
+            }
+        }
+        // The mini player stays on top of the game.
+        if game == Some(true) && !w.is_always_on_top().unwrap_or(false) {
+            behind = true;
+            awake(&app, false);
+        } else if behind {
+            behind = false;
+            awake(&app, w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false));
+        }
+    }
+}
+
 fn show(app: &AppHandle) {
     SHOWN.store(true, Ordering::Relaxed);
     awake(app, true);
@@ -403,6 +437,8 @@ fn main() {
                     let _ = w.show();
                 }
             });
+            #[cfg(windows)]
+            tauri::async_runtime::spawn(watch_games(app.handle().clone()));
             // Another player, or Wayland, may already hold these keys. The app works without them.
             for code in [Code::MediaPlayPause, Code::MediaTrackNext, Code::MediaTrackPrevious] {
                 if let Err(e) = app.global_shortcut().register(Shortcut::new(None, code)) {
@@ -426,7 +462,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_autostart, set_stand_in, save_volume, set_eq, eq_levels, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
+            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_autostart, set_stand_in, set_game, save_volume, set_eq, eq_levels, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")

@@ -54,7 +54,7 @@ function fake() {
       if (cmd == 'player_start' && !location.search.includes('out')) setTimeout(() => { fire('player', { type: 'engine', state: 'running' }); setTimeout(() => fire('player', { type: 'auth_state', logged_in: true, is_active: !!window.active, device_name: 'Kaiku' }), 700) }, 100)
       if (cmd == 'save_volume') localStorage.fakeVolume = a.volume
       if (cmd == 'eq_levels') return [-20, -14, -18, -22, -25, -24, -28, -31, -36, -44]
-      if (cmd == 'status') return { version: '1.2.3', volume: localStorage.fakeVolume && +localStorage.fakeVolume, client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: calls.findLast(c => c[0] == 'set_eq')?.[1].eq ?? { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows', autostart: !!calls.findLast(c => c[0] == 'set_autostart')?.[1].on, stand_in: false }
+      if (cmd == 'status') return { version: '1.2.3', volume: localStorage.fakeVolume && +localStorage.fakeVolume, client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: calls.findLast(c => c[0] == 'set_eq')?.[1].eq ?? { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows', autostart: !!calls.findLast(c => c[0] == 'set_autostart')?.[1].on, stand_in: false, game: !!calls.findLast(c => c[0] == 'set_game')?.[1].on }
       if (cmd == 'set_stand_in' && window.noSpotify) throw 'No Spotify shortcut found.'
       if (cmd == 'lyrics') return a.title === 'Tin Roof' ? { synced: null, plain: 'Plain words' } : { synced: '[00:01.00]Boats go home\n[00:03.00]under paper light\n[00:06.00]\n[01:30.00]we wait for morning\n[01:40.00]by the water', plain: 'x' }
       if (cmd == 'copied_id') return window.clip ?? null
@@ -380,6 +380,13 @@ function fake() {
     const q = await browser.newPage({ bypassCSP: true, viewport: { width: 1280, height: 820 } }); await q.clock.install(); await q.addInitScript(fake); await q.addInitScript(() => { localStorage.prefs ??= '{"rest":true}' }); await q.goto(url); await q.clock.runFor(1500); await q.waitForSelector('.card')
     await q.clock.runFor(4 * 60e3); assert(!await q.isVisible('#clock')); await q.clock.runFor(80e3); await q.waitForSelector('.rest.zen #clock'); assert(await q.isHidden('#dock') && await q.isVisible('#art'))
     await q.mouse.move(200, 200); await q.waitForSelector('body:not(.rest):not(.zen)'); assert(await q.isVisible('#dock') && await q.isVisible('.card')); await q.close()
+  })
+  await test('gaming mode: a switch, no effects during a game, keys from inside it', async () => {
+    const q = await open(); await go(q, '#/theme/themes', '.looks'); await q.click('.looks >> text=Aurora'); await q.waitForSelector('#sky:not([hidden])')
+    await go(q, '#/settings', '[role=tab]'); await q.click('[role=tab] >> text=App'); await q.check('.opt:has-text("Gaming mode") input'); assert.deepEqual(await last(q, 'set_game'), ['set_game', { on: true }])
+    await q.evaluate(() => fire('game', true)); await q.waitForSelector('#sky', { state: 'hidden' }); assert.equal(await q.evaluate(() => document.getAnimations().filter(a => a.animationName).length), 0); assert.equal(await q.evaluate(() => JSON.parse(localStorage.prefs).lite), false)
+    const vol = () => q.$eval('#vol', e => +e.value), was = await vol(); await q.evaluate(() => fire('media', 'ArrowDown')); await q.waitForFunction(v => +document.querySelector('#vol').value === v, was - 5)
+    await q.evaluate(() => fire('game', false)); await q.waitForSelector('#sky:not([hidden])'); await q.close()
   })
   await test('settings: open Kaiku instead of Spotify, and back off when that fails', async () => {
     const q = await open(); await go(q, '#/settings', '[role=tab]'); await q.click('[role=tab] >> text=App'); const box = '.opt:has-text("Open Kaiku instead") input'

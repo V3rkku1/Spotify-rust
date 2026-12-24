@@ -358,5 +358,7 @@ $('#vol').oninput = () => volume(+$('#vol').value)
 $('#seek').oninput = () => { dragging = true; fill($('#seek')); $('#pos').textContent = time(+$('#seek').value) }
 $('#seek').onchange = act(async () => { dragging = false; await seek(+$('#seek').value) })
 $('#vol').onwheel = act(e => { e.preventDefault(); return volume(S.volume - Math.sign(e.deltaY) * 4) })
-listen('media', ({ payload: k }) => act(() => k === 'MediaPlayPause' ? toggle() : skip(k === 'MediaTrackNext' ? 'next' : 'prev'))())
+// Media keys, and in a game Ctrl + Alt with Space or an arrow.
+const PRESS = { MediaPlayPause: toggle, Space: toggle, MediaTrackNext: () => skip('next'), ArrowRight: () => skip('next'), MediaTrackPrevious: () => skip('prev'), ArrowLeft: () => skip('prev'), ArrowUp: () => volume(S.volume + 5), ArrowDown: () => volume(S.volume - 5) }
+listen('media', ({ payload: k }) => act(PRESS[k])())
 draw()

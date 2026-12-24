@@ -1,5 +1,5 @@
 // Themes: one flat list of values plus the theme's own files. Everything shows at once while you change it.
-import { $, h, act, toast, dialog, invoke, icon } from './core.js'
+import { $, h, act, toast, dialog, invoke, icon, listen } from './core.js'
 import { backdrop } from './glass.js'
 import { setFx, burst } from './fx.js'
 import { setSky } from './sky.js'
@@ -95,10 +95,12 @@ async function undo() {
   redraw()
 }
 
+let game = false // in gaming mode every theme goes without its effects
+listen('game', e => { game = e.payload; look({}) })
 export function look(change) {
   Object.assign(prefs, change)
   localStorage.prefs = JSON.stringify(prefs)
-  const p = prefs, root = document.documentElement
+  const p = game ? { ...prefs, lite: true } : prefs, root = document.documentElement
   const off = hidden()
   // The mini window has its own small layout.
   hider.replaceSync(`@media(min-width:761px){${[...off].map(k => PART[k][1] + '{display:none!important}').join('')}}`)
@@ -155,7 +157,7 @@ export function turnPage(page) {
 
 // ---- 3D: the cover under the mouse leans towards it, and the clicked one flies to its place on the next page
 let leaning, flying
-const calm = () => prefs.lite || matchMedia('(prefers-reduced-motion:reduce)').matches
+const calm = () => game || prefs.lite || matchMedia('(prefers-reduced-motion:reduce)').matches
 addEventListener('pointermove', e => {
   if (prefs.hover !== 'tilt') return
   const pic = calm() ? null : e.target.closest?.('.card:not(.tiles *)')?.querySelector('.pic')

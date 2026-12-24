@@ -40,12 +40,14 @@ pub struct Settings {
     pub tray: bool,
     /// Spotify's shortcuts open Kaiku.
     pub stand_in: bool,
+    /// Go quiet while a game fills the screen.
+    pub game: bool,
     pub eq: crate::eq::Eq,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { soloist: None, fetched: 0, key: false, normalization: "auto".into(), exclusive: false, volume: None, tray: true, stand_in: false, eq: Default::default() }
+        Self { soloist: None, fetched: 0, key: false, normalization: "auto".into(), exclusive: false, volume: None, tray: true, stand_in: false, game: false, eq: Default::default() }
     }
 }
 
