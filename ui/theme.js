@@ -24,13 +24,13 @@ const SHAPE = {
   // `hide` belongs to the theme; `away` is what the person hid, and stays when the theme changes.
   hide: new Set(Object.keys(PART)), away: new Set(Object.keys(PART)),
   dock: { card: 'Floating', bar: 'Full width' }, sidewidth: [276, 200, 380], panelwidth: [300, 240, 460], cards: [150, 110, 240],
-  layout: { side: 'In the sidebar', top: 'At the top' }, frame: { glass: 'Glass', aurora: 'Aurora', flat: 'Flat', neon: 'Neon lines', soft: 'Soft', bevel: 'Old windows', bare: 'None' }, round: [100, 0, 150], blur: [18, 0, 40], solid: [0, 0, 100],
+  layout: { side: 'In the sidebar', top: 'At the top' }, frame: { glass: 'Glass', aurora: 'Aurora', flat: 'Flat', neon: 'Neon lines', soft: 'Soft', bevel: 'Old windows', paper: 'Paper', bare: 'None' }, round: [100, 0, 150], blur: [18, 0, 40], solid: [0, 0, 100],
   font: names(FONTS), caps: false, size: [100, 85, 130], compact: false,
   fx: { none: 'None', petals: 'Petals', hearts: 'Hearts', notes: 'Notes', stars: 'Stars', snow: 'Snow', bubbles: 'Bubbles', rain: 'Rain', code: 'Falling code', grid: 'Neon grid' }, fxcount: [40, 5, 120], fxspeed: [50, 10, 150], scan: false,
   hover: { none: 'None', lift: 'Lift', bounce: 'Bounce', glitch: 'Glitch', shine: 'Glow', tilt: '3D' }, turn: { fade: 'Fade', slide: 'Slide', zoom: 'Zoom', glitch: 'Glitch', fly: 'Flying covers', none: 'None' }, spark: { none: 'None', stars: 'Stars', hearts: 'Hearts', notes: 'Notes', petals: 'Petals', bubbles: 'Bubbles' },
   sticker: { none: 'Still', bob: 'Float', sway: 'Sway', hop: 'Hop' }, stickersize: [180, 60, 400],
   sounds: { off: 'Off', soft: 'Soft', neon: 'Neon', idol: 'Idol', retro: 'Retro' }, soundvol: [50, 0, 100],
-  lite: false, css: '',
+  rest: false, lite: false, css: '',
 }
 const first = v => v instanceof Set ? [] : Array.isArray(v) ? v[0] : typeof v === 'object' ? Object.keys(v)[0] : v
 export const DEFAULTS = Object.fromEntries(Object.entries(SHAPE).map(([k, v]) => [k, first(v)]))
@@ -51,12 +51,12 @@ export function clean(p) {
 
 const READY = {
   Kaiku: {},
-  Aurora: { back: 'aurora', match: true, accent: '#b78bff', accent2: '#ff7ad9', base: '#08070f', ink: '#ffffff', dark: 0, glow: 60, frame: 'aurora', hover: 'tilt', turn: 'fly', spark: 'stars', round: 110, cards: 175 },
+  Aurora: { back: 'aurora', match: true, accent: '#b78bff', accent2: '#ff7ad9', base: '#08070f', ink: '#ffffff', dark: 0, glow: 60, frame: 'aurora', hover: 'tilt', turn: 'fly', spark: 'stars', rest: true, round: 110, cards: 175 },
   Graphite: { back: 'plain', base: '#1c1c1e', panel: '#2c2c2e', ink: '#f5f5f7', accent: '#ff375f', accent2: '#64d2ff', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
   Silver: { theme: 'light', back: 'plain', base: '#ffffff', panel: '#f2f2f7', ink: '#1d1d1f', accent: '#d70015', accent2: '#0071e3', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
   Minimal: { back: 'plain', base: '#0c0c0e', panel: '#0c0c0e', ink: '#ededf0', accent: '#f4f4f5', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'news', 'verse', 'stats', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
   'Minimal light': { theme: 'light', back: 'plain', base: '#fbfbfa', panel: '#fbfbfa', ink: '#18181b', accent: '#18181b', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'news', 'verse', 'stats', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
-  Glow: { back: 'glow', layout: 'top' }, Black: { back: 'plain', dark: 100, glow: 0 }, Midnight: { back: 'glow', dark: 82, glow: 22, accent: '#8ea2ff' }, Paper: { theme: 'light', back: 'glow', accent: '#d9542f', glow: 25 },
+  Glow: { back: 'glow', layout: 'top' }, Black: { back: 'plain', dark: 100, glow: 0 }, Midnight: { back: 'glow', dark: 82, glow: 22, accent: '#8ea2ff' }, Paper: { theme: 'light', back: 'plain', base: '#f6f0e4', panel: '#f6f0e4', ink: '#2b241c', accent: '#a33b20', accent2: '#3f5f56', dark: 0, solid: 100, blur: 0, frame: 'paper', round: 25, dock: 'bar', cards: 180 },
   Cyberpunk: { accent: '#fcee0a', accent2: '#00f0ff', base: '#12061f', panel: '#0b0614', ink: '#eafcff', dark: 45, back: 'cover', backblur: 25, shade: 78, frame: 'neon', round: 0, solid: 82, font: 'tech', caps: true, fx: 'grid', scan: true, hover: 'glitch', turn: 'glitch', spark: 'stars', sounds: 'neon' },
   'Idol stage': { accent: '#39c5bb', accent2: '#ff5fa8', base: '#0f2f38', ink: '#f2fffd', dark: 25, back: 'cover', backblur: 70, shade: 50, frame: 'glass', round: 140, font: 'round', fx: 'notes', fxcount: 26, hover: 'bounce', turn: 'zoom', spark: 'hearts', sticker: 'hop', sounds: 'idol' },
   'Old school': { theme: 'light', accent: '#000080', accent2: '#1084d0', base: '#008080', panel: '#c0c0c0', ink: '#000000', back: 'plain', dark: 0, frame: 'bevel', round: 0, blur: 0, solid: 100, font: 'old', turn: 'none', sounds: 'retro', layout: 'top' },
@@ -281,7 +281,7 @@ let tab = 'themes'
 /** What each tab changes, for its Reset button. */
 const KEYS = {
   colors: ['theme', 'accent', 'accent2', 'match', 'base', 'panel', 'ink', 'dark'], back: ['back', 'backblur', 'shade', 'glow', 'sticker', 'stickersize'], layout: ['hide', 'away', 'dock', 'sidewidth', 'panelwidth', 'cards', 'layout'],
-  shape: ['frame', 'round', 'blur', 'solid', 'font', 'caps', 'size', 'compact'], motion: ['fx', 'fxcount', 'fxspeed', 'scan', 'hover', 'turn', 'spark', 'lite'], sound: ['sounds', 'soundvol'], code: ['css'],
+  shape: ['frame', 'round', 'blur', 'solid', 'font', 'caps', 'size', 'compact'], motion: ['fx', 'fxcount', 'fxspeed', 'scan', 'hover', 'turn', 'spark', 'rest', 'lite'], sound: ['sounds', 'soundvol'], code: ['css'],
 }
 const PAIRS = [['Coral', '#ff7a59', '#5ac8ff'], ['Rose', '#ff6b9d', '#ffc371'], ['Violet', '#a78bfa', '#f472b6'], ['Blue', '#6ea8ff', '#7ef0d4'], ['Teal', '#2dd4bf', '#a3e635'], ['Green', '#5ddb7f', '#ffe066'], ['Gold', '#f7c948', '#ff7a59'], ['White', '#f4f4f5', '#8b8b93']]
 const pairs = () => h('.pairs', { role: 'group', ariaLabel: 'Color pairs' }, PAIRS.map(([n, accent, accent2]) => { const b = h('button', { ariaLabel: n, title: n, ariaPressed: prefs.accent === accent && prefs.accent2 === accent2, onclick: () => { change({ accent, accent2 }); redraw() } }); b.style.background = `linear-gradient(135deg,${accent} 50%,${accent2} 50%)`; return b }))
@@ -313,7 +313,7 @@ const BODY = {
     ...Object.entries(PARTS).map(([title, parts]) => group('hide', title, h('.parts', null, Object.entries(parts).map(([k, [name]]) => opt(name, null, flip(!hidden().has(k), on => change(on ? { hide: prefs.hide.filter(x => x !== k), away: prefs.away.filter(x => x !== k) } : { away: [...prefs.away, k] })))))))],
   shape: () => [group('shape', 'Shape', list('Panels', 'frame'), slide('Round corners', 'round'), slide('Solid panels', 'solid'), slide('Glass blur', 'blur', ' px')),
     group('text', 'Text', list('Font', 'font'), file('font', 'Font file', PICTURES.font[1]), check('Capital letters in titles', 'caps'), slide('Text size', 'size'), check('Compact lists', 'compact', 'Fits more tracks on screen')), group('pointer', 'Mouse', file('cursor', 'Mouse pointer', PICTURES.cursor[1]))],
-  motion: () => [group('motion', 'Motion', list('Moving background', 'fx'), prefs.fx !== 'none' && prefs.fx !== 'grid' && slide('How many', 'fxcount', ''), prefs.fx !== 'none' && slide('Speed', 'fxspeed', ''), check('Old screen lines', 'scan'), list('Pointing at covers', 'hover'), list('Changing page', 'turn'), list('Clicking', 'spark'),
+  motion: () => [group('motion', 'Motion', list('Moving background', 'fx'), prefs.fx !== 'none' && prefs.fx !== 'grid' && slide('How many', 'fxcount', ''), prefs.fx !== 'none' && slide('Speed', 'fxspeed', ''), check('Old screen lines', 'scan'), list('Pointing at covers', 'hover'), list('Changing page', 'turn'), list('Clicking', 'spark'), check('Screensaver', 'rest', 'After 5 quiet minutes, only the cover and the time stay'),
     check('Simple effects', 'lite', 'No blur or animation, for slow computers'))],
   sound: () => [group('sounds', 'Sounds', list('Sound set', 'sounds', 'Played by buttons and messages, over your music'), slide('Loudness', 'soundvol')), prefs.sounds !== 'off' && group('ownsounds', 'Your own sounds', ...Object.entries(EVENTS).map(([k, t]) => file(k, t, 'audio/*', files[k] && 'Your file')))],
   code() {

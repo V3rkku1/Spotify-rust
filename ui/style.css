@@ -700,6 +700,43 @@ dialog>input[type=search]{width:100%;margin-bottom:10px}
 @keyframes in{from{transform:perspective(700px) rotateY(-50deg) scale(.8)}}
 @keyframes away{to{transform:perspective(700px) rotateY(50deg) scale(.8)}}
 }
+/* A page with a cover takes its colors, also on buttons. The player keeps the song's. */
+[data-frame=aurora] #page.tinted{--accent:oklch(from var(--glow) .76 min(c,.15) h);--accent2:oklch(from var(--glow2) .72 min(c,.15) h);--fire:linear-gradient(100deg,var(--accent2),var(--accent))}
+/* Artists: the photo fills the top, melts into the page and moves slower than the text. */
+[data-frame=aurora] .hero.wide{overflow:clip;min-height:min(66vh,620px);margin:-8px -10px 14px;padding:22px 26px;border-radius:0}
+[data-frame=aurora] .hero.wide .pic{background:none;mask:linear-gradient(#000 45%,#0000)}
+[data-frame=aurora] .hero.wide .pic::after{background:linear-gradient(transparent 35%,#0009)}
+[data-frame=aurora] .hero.wide h1{font-size:clamp(56px,9vw,132px);line-height:.98}
+/* Albums like records in a box: the middle one faces you. */
+.flow{overflow:auto hidden;perspective:900px;scrollbar-width:none;scroll-snap-type:x mandatory;margin:-6px -10px 0}
+.flow>div{display:flex;width:max-content;padding:20px calc(50% - 76px) 70px;transform-style:preserve-3d}
+[data-frame=aurora] #page .flow .card{flex:none;width:220px;margin:0 -34px;scroll-snap-align:center;animation:none}
+.flow .pic{-webkit-box-reflect:below 58px linear-gradient(transparent 78%,#0004)}
+.flow :is(b,p){text-align:center}
+/* Lyrics: the sung line glows word by word, the others wait out of focus. */
+[data-frame=aurora] .lyrics{max-width:1000px}
+[data-frame=aurora] .line{font-size:clamp(30px,4.6vw,64px);line-height:1.14;font-weight:820;letter-spacing:-.04em;filter:blur(3px);transition:opacity .4s,scale .7s var(--spring),filter .5s}
+[data-frame=aurora] .line:is(.now,:hover){filter:none}
+[data-frame=aurora] .now+.line{filter:blur(.8px);opacity:.55}
+[data-frame=aurora] .now+.line+.line{filter:blur(1.8px)}
+[data-frame=aurora] .now span{animation-name:sing,glow;animation-fill-mode:both}
+@keyframes glow{from{text-shadow:0 0 0 transparent}60%{text-shadow:0 0 38px var(--accent),0 0 10px #fff9}to{text-shadow:0 0 26px color-mix(in srgb,var(--accent),transparent 35%)}}
+/* Loading shimmers, and an empty page shows a record waiting. */
+[data-frame=aurora] .ghosts i{position:relative;overflow:hidden;animation:none}
+[data-frame=aurora] .ghosts i:first-child{height:210px;width:min(100%,520px);margin:16px 0 26px}
+[data-frame=aurora] .ghosts i::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--accent),transparent 65%) 50%,transparent 70%);animation:shimmer 1.3s linear infinite}
+@keyframes shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+[data-frame=aurora] .empty::before{content:"";display:block;width:132px;height:132px;margin:0 auto 26px;border-radius:50%;background:radial-gradient(circle,#0a0a0d 0 4%,var(--accent) 5% 17%,var(--accent2) 17.5% 30%,#0a0a0d 31% 33%,transparent 33.5%),conic-gradient(#fff0,#ffffff3d 8%,#fff0 18% 42%,#ffffff30 55%,#fff0 66%),repeating-radial-gradient(circle,#1a1a22 0 2px,#0a0a0d 2px 4px);box-shadow:0 18px 50px -8px var(--accent);animation:spin 9s linear infinite}
+[data-frame=aurora] .lyrics .empty::before{width:180px;height:180px}
+@supports(animation-timeline:view()){
+[data-frame=aurora] .hero.wide .pic img{animation:slower linear both;animation-timeline:view();animation-range:exit 0% exit 100%}
+@keyframes slower{to{transform:translateY(45%)}}
+[data-frame=aurora] #page .flow .card{animation:flow linear both;animation-timeline:view(inline)}
+@keyframes flow{0%{transform:translateZ(-240px) rotateY(-62deg)}40%{transform:translateZ(-110px) rotateY(-56deg)}50%{transform:translateZ(70px)}60%{transform:translateZ(-110px) rotateY(56deg)}to{transform:translateZ(-240px) rotateY(62deg)}}
+[data-frame=aurora] .flow :is(b,p){animation:named linear both;animation-timeline:view(inline)}
+@keyframes named{0%,42%{opacity:0}50%{opacity:1}58%,to{opacity:0}}
+}
+.lite[data-frame=aurora] .line{filter:none}
 .lite[data-frame=aurora] *,.lite[data-frame=aurora] ::before,.lite[data-frame=aurora] ::after{animation:none!important}
 @media(prefers-reduced-motion:reduce){[data-frame=aurora] *,[data-frame=aurora] ::before,[data-frame=aurora] ::after{animation:none!important}}
 
@@ -721,3 +758,36 @@ nav{position:relative}
 .when{display:none;color:var(--dim);font-size:13px}
 @media(min-width:1500px){.track.dated{grid-template-columns:34px 38px minmax(0,1.5fr) minmax(0,1.1fr) minmax(0,.6fr) auto 50px 36px}.track.dated .when{display:block}}
 #panel header b{margin-right:auto}
+
+/* ---- screensaver */
+#clock{font-size:clamp(20px,2.6vw,34px);font-weight:600;font-variant-numeric:tabular-nums;color:var(--dim);margin-top:26px}
+.rest{cursor:none}
+.rest :is(#dock,#panel header,#words){display:none!important}
+.rest #panel{inset:0}
+
+/* ---- paper: a printed page. Book titles, thin lines, lots of space, nothing glows. */
+[data-frame=paper]{--rule:color-mix(in srgb,var(--text),transparent 78%)}
+[data-frame=paper] :is(h1,h2,#big b,.says,.line,.stick>b,#title,aside header){font-family:Georgia,"Iowan Old Style","Times New Roman",serif;letter-spacing:-.01em}
+[data-frame=paper] h1{font-size:46px;font-weight:400;line-height:1.12}
+[data-frame=paper] h2{font-size:23px;font-weight:400;border-top:1px solid var(--rule);padding-top:16px;margin-top:34px}
+[data-frame=paper] :is(#upnext,dialog,.cards) h2{border:0;padding-top:0;margin-top:0;font-size:18px}
+[data-frame=paper] .kind{font:italic 15px Georgia,serif}
+[data-frame=paper] :is(.glass,.solid,#play,.quiet,.chip,.card .go,.tiles .card,nav a,#places a,.pic,#art){box-shadow:none!important;background-image:none}
+[data-frame=paper] :is(#side,#panel){background:none;border:0;border-radius:0}
+[data-frame=paper] #side{border-right:1px solid var(--rule)}
+[data-frame=paper] #panel{border-left:1px solid var(--rule)}
+[data-frame=paper] .zen #panel{border:0}
+[data-frame=paper] #dock{background-color:var(--bg);border-color:var(--rule);backdrop-filter:none!important}
+[data-frame=paper] :is(#menu,dialog){background-color:var(--deep)!important;border-color:var(--rule);backdrop-filter:none!important}
+[data-frame=paper] #q,[data-frame=paper] :is(.quiet,.chip,select){background-color:transparent;border:1px solid var(--rule)}
+[data-frame=paper] :is(.solid,#play,.card .go){background-color:var(--accent);color:var(--base)}
+[data-frame=paper] :is(.chip[aria-pressed=true],a.chip[aria-current]){background:var(--text);color:var(--base)}
+[data-frame=paper] .tiles .card{background:none;border-bottom:1px solid var(--rule);border-radius:0}
+[data-frame=paper] .track{border-bottom:1px solid color-mix(in srgb,var(--text),transparent 90%);border-radius:0}
+[data-frame=paper] .hero::before{display:none}
+[data-frame=paper] .hero:not(.wide){gap:30px;margin:18px 0 26px}
+[data-frame=paper] .hero:not(.wide) .pic{width:200px;height:200px}
+[data-frame=paper] .hero.wide{border-radius:0;min-height:340px}
+[data-frame=paper] .hero.wide h1{font-size:72px}
+[data-frame=paper] .line{font-weight:400}
+[data-frame=paper] input[type=range]::-webkit-slider-runnable-track{height:2px}

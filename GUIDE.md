@@ -16,10 +16,10 @@ A Windows music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 - **Lyrics** that follow the music and light up word by word, also in full screen, and the current lines in the now playing panel. Click a line to jump there
 - **DJ**: sets from your favorites, throwbacks, liked songs and new releases, a voice between them, and requests like "90s rock", an artist, a song or a playlist. It follows simple rules, not an AI model
 - **Stats**: top artists and tracks for 4 weeks, 6 months or a year, saved as a playlist in one click; recent plays
-- **Theme maker**: ready-made themes (Aurora, a living sky in the song's colors, Graphite, Silver, Cyberpunk, Idol stage, Old school, Terminal and more) and tools to make your own: colors, the song cover or your own picture or video behind the app, panels, fonts, moving backgrounds, click effects, a sticker, a mouse pointer, interface sounds and CSS. Let the colors follow the song, undo any change, and hide any part you don't use. Share a theme as one file. Ctrl + Shift + R brings the standard look back
+- **Theme maker**: ready-made themes (Aurora, a living sky in the song's colors, Paper, a printed page, Graphite, Silver, Cyberpunk, Idol stage, Old school, Terminal and more) and tools to make your own: colors, the song cover or your own picture or video behind the app, panels, fonts, moving backgrounds, click effects, a sticker, a mouse pointer, interface sounds and CSS. Let the colors follow the song, undo any change, and hide any part you don't use. Share a theme as one file. Ctrl + Shift + R brings the standard look back
 - **Equalizer**: built in, 10 bands you can draw with the mouse over the live music, 13 presets and your own, with a switch in Settings, only for Kaiku's music
 - **Picks up where you left off**: volume, song and position are kept between starts
-- Side panels you can drag wider, narrower or hide, full-screen player, tray icon that keeps music playing, and a switch to start with Windows
+- Side panels you can drag wider, narrower or hide, full-screen player, a screensaver with the cover and the time, tray icon that keeps music playing, and a switch to start with Windows
 - Sleep timer, always-on-top mini player, media keys, play and skip buttons on the taskbar preview, keyboard shortcuts
 - Updates itself: a button appears when a new version is out
 

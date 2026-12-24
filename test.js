@@ -289,6 +289,11 @@ function fake() {
     // The cover travels to full screen and back, also with quick presses.
     await q.evaluate(() => { for (const k of ['f', 'f']) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) }); await q.waitForSelector('body.zen'); await q.waitForFunction(() => !document.querySelector('#art').style.viewTransitionName)
     await q.keyboard.press('Escape'); await q.waitForSelector('body:not(.zen)'); await q.waitForFunction(() => { const c = window.calls.findLast(c => c[0] === 'fullscreen'); return c[1] === false })
+    // A page wears its cover's colors and gives them back. Albums stand in a row, the middle one in front.
+    const glow = () => q.evaluate(() => getComputedStyle(document.querySelector('#page')).getPropertyValue('--glow')), song = await q.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--glow'))
+    await go(q, '#/artist/ar0', '.hero.wide'); await q.waitForSelector('#page.tinted'); assert.notEqual(await glow(), song); await go(q, '#/library/albums', '.flow .card'); await q.waitForSelector('#page:not(.tinted)'); assert.equal(await glow(), song)
+    const front = i => q.waitForFunction(i => { const z = [...document.querySelectorAll('.flow .card')].map(c => new DOMMatrix(getComputedStyle(c).transform).m43); return z.filter(v => v > 60).length === 1 && z[0] > 60 === i }, i)
+    await front(true); await q.click('[aria-label="More: Flip through"]'); await front(false)
     // Quick clicks through pages end on the last one.
     await q.evaluate(async () => { for (const x of ['#/library/playlists', '#/queue', '#/dj', '#/album/al1']) { location.hash = x; await new Promise(r => setTimeout(r, 30)) } }); await q.waitForSelector('.hero >> text=Paper Lanterns'); await q.waitForSelector('#page .track')
     await go(q, '#/theme/motion', '.opt'); await q.check('.opt:has-text("Simple effects") input'); await q.waitForSelector('#sky', { state: 'hidden' }); assert.deepEqual(await q.evaluate(() => document.getAnimations().filter(a => a.animationName).map(a => a.animationName + a.effect.pseudoElement)), []); await q.close()
@@ -365,6 +370,11 @@ function fake() {
     await p.fill('[aria-label="Preset name"]', 'Mine'); await p.click('text=Save preset'); await p.waitForSelector('#dlg .chip[aria-pressed=true] >> text=Mine')
     await p.click('#dlg >> text=Late night'); await p.waitForSelector('#dlg .chip[aria-pressed=true] >> text=Late night'); assert.equal(await p.inputValue('#bands input >> nth=0'), '-5')
     await p.click('#dlg >> text=Done')
+  })
+  await test('screensaver: comes after five quiet minutes, goes at a touch', async () => {
+    const q = await browser.newPage({ bypassCSP: true, viewport: { width: 1280, height: 820 } }); await q.clock.install(); await q.addInitScript(fake); await q.addInitScript(() => { localStorage.prefs ??= '{"rest":true}' }); await q.goto(url); await q.clock.runFor(1500); await q.waitForSelector('.card')
+    await q.clock.runFor(4 * 60e3); assert(!await q.isVisible('#clock')); await q.clock.runFor(80e3); await q.waitForSelector('.rest.zen #clock'); assert(await q.isHidden('#dock') && await q.isVisible('#art'))
+    await q.mouse.move(200, 200); await q.waitForSelector('body:not(.rest):not(.zen)'); assert(await q.isVisible('#dock') && await q.isVisible('.card')); await q.close()
   })
   await test('settings: start with Windows', async () => {
     const q = await open(); await go(q, '#/settings', '[role=tab]'); await q.click('[role=tab] >> text=App'); const box = '.opt:has-text("Start with Windows") input'

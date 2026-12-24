@@ -161,9 +161,9 @@ function card(x) {
 }
 const grid = (items, one) => h(one ? '.grid.row1' : '.grid', null, items.filter(Boolean).map(card))
 /** 'Title.class', items, link to all of them. One row that moves sideways. */
-function section(title, items, href) {
+function section(title, items, href, row = grid(items, true)) {
   if (!items.length) return
-  const row = grid(items, true), [back, on] = [['back', -1, 'Back'], ['fwd', 1, 'More']].map(([i, way, t]) => h('button', { ariaLabel: `${t}: ${title.replace(/\.\w+$/, '')}`, onclick: () => row.scrollBy({ left: way * row.clientWidth * .85, behavior: prefs.lite || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }) }, icon(i)))
+  const [back, on] = [['back', -1, 'Back'], ['fwd', 1, 'More']].map(([i, way, t]) => h('button', { ariaLabel: `${t}: ${title.replace(/\.\w+$/, '')}`, onclick: () => row.scrollBy({ left: way * row.clientWidth * .85, behavior: prefs.lite || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }) }, icon(i)))
   const show = row.onscroll = () => { const far = row.scrollWidth - row.clientWidth; back.hidden = on.hidden = far < 2; back.disabled = row.scrollLeft < 2; on.disabled = row.scrollLeft > far - 2 }
   new ResizeObserver(show).observe(row)
   return h('section' + (title.match(/\.\w+$/) ?? ''), null, h('h2', null, title.replace(/\.\w+$/, ''), h('span.ways', null, href && h('a', { href }, 'See all'), back, on)), row)
@@ -250,8 +250,14 @@ const fromHere = (list, t) => play({ uris: list.sorted.slice(list.sorted.indexOf
 function hero(x, kind, facts, images = x.images) {
   const src = pick(images, 60), wide = kind === 'Artist' && src
   const el = h(wide ? '.hero.wide' : '.hero', null, pic(images, wide ? 640 : 300), h('div', null, h('.kind', null, kind), h('h1', null, x.name), h('p', null, facts)))
-  if (src) tint(src).then(color => el.style.setProperty('--tint', color(0, 42)), () => {})
+  if (src) tint(src).then(color => { el.style.setProperty('--tint', color(0, 42)); el.tint = color; tintPage() }, () => {})
   return el
+}
+/** The page wears the colors of its own cover. Themes decide what follows them. */
+function tintPage() {
+  const color = page.querySelector(':scope>.hero')?.tint
+  page.classList.toggle('tinted', !!color)
+  for (const [v, turn, l] of [['--glow', 0, 46], ['--glow2', 48, 40], ['--glow3', -55, 38]]) color ? page.style.setProperty(v, color(turn, l)) : page.style.removeProperty(v)
 }
 /** Stays at the top while the page scrolls, and then shows the name too. */
 const playButtons = ({ uri: context, name }, extra, list) => h('.bar.stick', null,
@@ -403,11 +409,12 @@ const PAGES = {
     }
     if (tab === 'tracks') {
       const { total } = await get('/me/tracks?limit=50'), head = hero({ name: 'Liked songs' }, 'Your library', plural(total, 'song'))
-      head.classList.add('liked'); head.style.setProperty('--tint', '#8b4bd8'); head.querySelector('.pic').replaceChildren(icon('heart', true))
+      head.classList.add('liked'); head.style.setProperty('--tint', '#8b4bd8'); head.tint = (turn, l) => `hsl(${267 + turn} 55% ${l}%)`; head.querySelector('.pic').replaceChildren(icon('heart', true))
       const go = act(() => { if (!total) throw new Error('No liked songs yet.'); return play({ uris: (list.sorted || all).map(t => t.uri), shuffle: false }) })
       return [head, h('.bar.stick', null, h('button.solid', { onclick: go }, icon('play', true), 'Play'), h('b', null, 'Liked songs'), h('button.quiet', { onclick: act(shuffleLiked) }, icon('shuffle'), 'Shuffle'), sorter(list), filter(list)), list]
     }
-    return [h('h1', null, 'Library'), h('.bar', null, [chips, extra, filter(list)].flat()), list]
+    const albums = tab === 'albums' && prefs.frame === 'aurora' ? (await get(TABS.albums[1])).items.map(i => i.album) : []
+    return [h('h1', null, 'Library'), h('.bar', null, [chips, extra, filter(list)].flat()), albums.length > 3 && section('Flip through', albums, null, h('.flow', null, h('div', null, albums.map(card)))), list]
   },
 
   async album(id) {
@@ -866,7 +873,7 @@ const win = window.__TAURI__.window.getCurrentWindow()
 let visit = 0, here
 const spots = new Map() // how far each visited page was scrolled, for Back and Forward
 // Left running, a list's observer keeps the whole list in memory.
-const swap = (...kids) => { anchor = null; picks.replaceChildren(); for (const e of page.children) e.stop?.(); page.replaceChildren(...kids) }
+const swap = (...kids) => { anchor = null; picks.replaceChildren(); for (const e of page.children) e.stop?.(); page.replaceChildren(...kids); tintPage() }
 async function route() {
   const mine = ++visit
   if (here && page.ariaBusy !== 'true') spots.set(here, page.scrollTop)
@@ -947,6 +954,24 @@ $('#now').oncontextmenu = e => { if (S.item) menu(e.clientX, e.clientY, trackMen
 // Behave like an app, not a web page: no browser menu, no reload keys.
 addEventListener('contextmenu', e => { if (!e.target.closest('input, textarea')) e.preventDefault() })
 addEventListener('keydown', e => { if (e.key === 'F5' || (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') e.preventDefault() })
+// ---- screensaver: after five quiet minutes only the cover, the time and the background stay
+let quietSince = Date.now(), seenAt = '', rested = false
+const clock = h('div', { id: 'clock', ariaHidden: 'true' })
+const tick = () => { clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }
+function rest(on) {
+  if (on === document.body.classList.contains('rest')) return
+  if (on) { rested = !document.body.classList.contains('zen'); tick(); $('#panel').append(clock) } else clock.remove()
+  morph(() => { document.body.classList.toggle('rest', on); if (rested) document.body.classList.toggle('zen', on) }, $('#art'), () => $('#art'))
+}
+for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(type, e => {
+  // The browser also reports a "move" when the page changes under a still mouse.
+  if (type === 'pointermove' && seenAt === (seenAt = e.screenX + ' ' + e.screenY)) return
+  quietSince = Date.now(); rest(false)
+}, { capture: true, passive: true })
+setInterval(() => {
+  if (document.body.classList.contains('rest')) return tick()
+  if (prefs.rest && Date.now() - quietSince > 3e5 && !document.hidden && document.hasFocus() && innerWidth > 760 && !$('#dlg').open && !location.hash.startsWith('#/lyrics')) rest(true)
+}, 1e4)
 async function zen(on = !document.body.classList.contains('zen')) {
   if (on === document.body.classList.contains('zen')) return
   const turn = () => document.body.classList.toggle('zen', on)
