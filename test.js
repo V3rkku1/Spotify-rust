@@ -53,6 +53,7 @@ function fake() {
       calls.push([cmd, structuredClone(a)])
       if (cmd == 'player_start' && !location.search.includes('out')) setTimeout(() => { fire('player', { type: 'engine', state: 'running' }); setTimeout(() => fire('player', { type: 'auth_state', logged_in: true, is_active: !!window.active, device_name: 'Kaiku' }), 700) }, 100)
       if (cmd == 'save_volume') localStorage.fakeVolume = a.volume
+      if (cmd == 'eq_levels') return [-20, -14, -18, -22, -25, -24, -28, -31, -36, -44]
       if (cmd == 'status') return { version: '1.2.3', volume: localStorage.fakeVolume && +localStorage.fakeVolume, client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: calls.findLast(c => c[0] == 'set_eq')?.[1].eq ?? { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows' }
       if (cmd == 'lyrics') return a.title === 'Tin Roof' ? { synced: null, plain: 'Plain words' } : { synced: '[00:01.00]Boats go home\n[00:03.00]under paper light\n[00:06.00]\n[01:30.00]we wait for morning\n[01:40.00]by the water', plain: 'x' }
       if (cmd == 'copied_id') return window.clip ?? null
@@ -331,9 +332,16 @@ function fake() {
     // The curve runs from the middle of the top knob position to the middle of the bottom one.
     const [svg, input] = await p.evaluate(() => ['svg', 'input'].map(s => { const r = document.querySelector('#bands ' + s).getBoundingClientRect(); return [r.top, r.bottom] }))
     assert(Math.abs(svg[0] - input[0] - 7) < 1.5 && Math.abs(input[1] - svg[1] - 7) < 1.5, `${svg} ${input}`)
+    await p.waitForFunction(() => document.querySelector('.live i:nth-child(2)').style.transform.startsWith('scaleY(0.9'))
     await shot(p, 'eq')
     assert.deepEqual((await last(p, '"save":true'))[1].eq, { on: true, gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, 3] })
     assert(await p.locator('#equalizer.on').count()); assert.equal(await p.locator('#dlg .chip[aria-pressed=true]').count(), 0)
+    // Drawing: one quick stroke sets every band on its way, a double click puts one back to 0.
+    const g = await p.locator('#bands svg').boundingBox(), spot = (i, db) => [g.x + g.width * (i + .5) / 10, g.y + g.height * (12 - db) / 24], now = async () => (await last(p, '"save":true'))[1].eq.gains
+    await p.mouse.move(...spot(0, 9)); await p.mouse.down(); await p.mouse.move(...spot(9, 0)); await p.mouse.up(); assert.deepEqual(await now(), [9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
+    await p.mouse.dblclick(...spot(0, 5)); assert.equal((await now())[0], 0)
+    await p.click('#dlg >> text=More bass'); await p.focus('#bands input >> nth=9'); for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowUp')
+    assert.deepEqual(await now(), [6, 5, 4, 2, 0, 0, 0, 0, 0, 3])
     await p.fill('[aria-label="Preset name"]', 'Mine'); await p.click('text=Save preset'); await p.waitForSelector('#dlg .chip[aria-pressed=true] >> text=Mine')
     await p.click('#dlg >> text=Late night'); await p.waitForSelector('#dlg .chip[aria-pressed=true] >> text=Late night'); assert.equal(await p.inputValue('#bands input >> nth=0'), '-5')
     await p.click('#dlg >> text=Done')

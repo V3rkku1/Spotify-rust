@@ -2,7 +2,7 @@
 //! (only Soloist's, never other apps'), filtered, and played by Kaiku. Nothing is saved.
 #![cfg_attr(not(windows), allow(dead_code))] // Linux is only for development
 use serde::{Deserialize, Serialize};
-use std::{collections::VecDeque, f64::consts::PI, sync::Mutex};
+use std::{collections::VecDeque, f64::consts::PI, sync::Mutex, time::{Duration, Instant}};
 
 const RATE: f64 = 48000.;
 const BANDS: [f64; 10] = [32., 64., 125., 250., 500., 1000., 2000., 4000., 8000., 16000.];
@@ -22,7 +22,19 @@ pub struct Eq {
 
 /// The settings the audio thread follows while it runs.
 #[derive(Default)]
-pub struct Control(Mutex<Eq>);
+pub struct Control(Mutex<Eq>, Mutex<Meter>);
+
+/// How loud each band is, in dB. Only measured while someone looks.
+#[derive(Default)]
+struct Meter {
+    asked: Option<Instant>,
+    heard: Option<(Instant, [f32; 10])>,
+}
+
+const SILENT: f32 = -100.;
+fn fresh(t: Instant) -> bool {
+    t.elapsed() < Duration::from_millis(400)
+}
 
 impl Control {
     pub fn set(&self, eq: Eq) {
@@ -30,6 +42,17 @@ impl Control {
     }
     pub fn get(&self) -> Eq {
         *self.0.lock().unwrap()
+    }
+    pub fn levels(&self) -> [f32; 10] {
+        let mut m = self.1.lock().unwrap();
+        m.asked = Some(Instant::now());
+        m.heard.filter(|h| fresh(h.0)).map_or([SILENT; 10], |h| h.1)
+    }
+    fn watched(&self) -> bool {
+        self.1.lock().unwrap().asked.is_some_and(fresh)
+    }
+    fn heard(&self, levels: [f32; 10]) {
+        self.1.lock().unwrap().heard = Some((Instant::now(), levels));
     }
 }
 
@@ -49,6 +72,13 @@ impl Band {
         self.b = [(1. + alpha * a) / a0, -2. * w.cos() / a0, (1. - alpha * a) / a0];
         self.a = [-2. * w.cos() / a0, (1. - alpha / a) / a0];
     }
+    /// Lets only this octave through.
+    fn only(freq: f64) -> Self {
+        let w = 2. * PI * freq / RATE;
+        let alpha = w.sin() / (2. * std::f64::consts::SQRT_2);
+        let a0 = 1. + alpha;
+        Self { b: [alpha / a0, 0., -alpha / a0], a: [-2. * w.cos() / a0, (1. - alpha) / a0], ..Self::default() }
+    }
     fn run(&mut self, side: usize, x: f64) -> f64 {
         let m = &mut self.mem[side];
         let y = self.b[0] * x + m[0];
@@ -61,6 +91,24 @@ impl Band {
         let w = 2. * PI * freq / RATE;
         let part = |c: [f64; 3]| (c[0] + c[1] * w.cos() + c[2] * (2. * w).cos()).powi(2) + (c[1] * w.sin() + c[2] * (2. * w).sin()).powi(2);
         part(self.b) / part([1., self.a[0], self.a[1]])
+    }
+}
+
+/// Follows the loudness of each band.
+struct Spectrum([(Band, f64); 10]);
+
+impl Spectrum {
+    fn new() -> Self {
+        Self(BANDS.map(|f| (Band::only(f), 0.)))
+    }
+    fn run(&mut self, sound: &[f32]) -> [f32; 10] {
+        for frame in sound.chunks_exact(2) {
+            let x = (frame[0] + frame[1]) as f64 / 2.;
+            for (band, power) in &mut self.0 {
+                *power += (band.run(0, x).powi(2) - *power) / (0.05 * RATE);
+            }
+        }
+        std::array::from_fn(|i| (10. * self.0[i].1.max(1e-10).log10()) as f32)
     }
 }
 
@@ -171,7 +219,6 @@ mod live {
         path::PathBuf,
         sync::{Arc, atomic::{AtomicBool, Ordering}},
         thread::JoinHandle,
-        time::{Duration, Instant},
     };
     use wasapi::{AudioClient, Direction, SampleType, StreamMode, WaveFormat};
     use windows::{
@@ -325,7 +372,7 @@ mod live {
         let render = output.get_audiorenderclient()?;
         let size = output.get_buffer_size()? as usize;
 
-        let mut filter = Filter::new();
+        let (mut filter, mut spectrum) = (Filter::new(), Spectrum::new());
         let mut down = Ducked { pid, sliders: vec![], user: 1., searched: Instant::now() - Duration::from_secs(1) };
         let (mut bytes, mut sound, mut out) = (std::collections::VecDeque::new(), Vec::<f32>::new(), Vec::<u8>::new());
         let (mut held, mut checked, mut fade) = (false, Instant::now(), 0f32);
@@ -361,6 +408,9 @@ mod live {
                 *s = if safe { *s / DUCK * down.user * fade } else { 0. };
             }
             filter.process(&mut sound, &eq.gains);
+            if control.watched() {
+                control.heard(spectrum.run(&sound));
+            }
 
             let waiting = size - output.get_available_space_in_frames()? as usize;
             out.clear();
@@ -554,6 +604,18 @@ mod tests {
             assert!((step as f64) < 2. * PI * f / RATE * 1.3, "{f} Hz: {step}");
             assert!(s.iter().all(|x| x.abs() <= 1.));
         }
+    }
+
+    #[test]
+    fn spectrum_shows_the_right_band() {
+        let l = Spectrum::new().run(&tone(1000., 0.5));
+        assert!((l[5] + 9.).abs() < 0.5, "{l:?}");
+        assert!(l.iter().enumerate().all(|(i, v)| i == 5 || *v < l[5] - 6.), "{l:?}");
+        let c = Control::default();
+        assert!(!c.watched());
+        assert_eq!(c.levels(), [SILENT; 10]);
+        c.heard(l);
+        assert!(c.watched() && c.levels() == l);
     }
 
     #[test]

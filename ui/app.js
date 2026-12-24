@@ -728,6 +728,14 @@ let eq = { on: false, gains: CURVES.Flat }
 const ownCurves = () => JSON.parse(localStorage.curves ?? '{}'), curves = () => ({ ...CURVES, ...ownCurves() })
 const curveName = () => Object.entries(curves()).find(([, c]) => c.join() === eq.gains.join())?.[0]
 const showEq = () => $('#equalizer').classList.toggle('on', eq.on)
+/** A line through all bands. Each piece levels out at its band, so it never swings past one. */
+const wave = gains => `M0 ${12 - gains[0]}H5` + gains.slice(1).map((g, i) => `C${10 * i + 10} ${12 - gains[i]} ${10 * i + 10} ${12 - g} ${10 * i + 15} ${12 - g}`).join('') + 'H100'
+function drawing(...paths) {
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg')
+  s.setAttribute('viewBox', '0 0 100 24'); s.setAttribute('preserveAspectRatio', 'none'); s.setAttribute('aria-hidden', 'true')
+  s.append(...paths.map(d => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); return p }))
+  return s
+}
 /** `save` is off while a slider still moves. */
 const setEq = (next, save = true) => { eq = next; showEq(); return invoke('set_eq', { eq, save }) }
 async function equalizer() {
@@ -737,33 +745,53 @@ async function equalizer() {
   const save = act(() => setEq(eq)), live = throttle(40, act(() => setEq(eq, false)))
   const on = flip(eq.on, v => { eq = { ...eq, on: v }; box.classList.toggle('idle', !v); save() })
   on.ariaLabel = 'Equalizer on'
-  // A line through the slider knobs. Each piece levels out at its band, so it never swings past one.
-  const NS = 'http://www.w3.org/2000/svg', curve = document.createElementNS(NS, 'svg'), line = document.createElementNS(NS, 'path')
-  curve.setAttribute('viewBox', '0 0 100 24'); curve.setAttribute('preserveAspectRatio', 'none'); curve.append(line)
+  const curve = drawing('', ''), [fill, line] = curve.children
   const sign = g => (g > 0 ? '+' : '') + g
   const bands = HZ.map((hz, i) => {
-    const out = h('output'), r = h('input', { type: 'range', min: -12, max: 12, step: 1, ariaLabel: `${hz} Hz`, title: 'Double-click for 0', onchange: save, oninput: () => { eq = { on: true, gains: eq.gains.with(i, +r.value) }; show(); live() }, ondblclick: () => { r.value = 0; r.oninput(); save() } })
-    return { el: h('label', null, out, r, hz), set: g => { r.value = g; out.textContent = sign(g) } }
+    const out = h('output'), r = h('input', { type: 'range', min: -12, max: 12, step: 1, ariaLabel: `${hz} Hz`, onchange: save, oninput: () => set(i, +r.value) })
+    return { r, el: h('label', null, out, r, hz), set: g => { r.value = g; out.textContent = sign(g) } }
   })
-  const box = h('div', { id: 'bands' }, curve, bands.map(b => b.el)), chips = h('.bar'), extra = h('.bar')
+  const set = (i, g) => { eq = { on: true, gains: eq.gains.with(i, g) }; show(); live() }
+  const bars = HZ.map(() => h('i')), box = h('div', { id: 'bands', title: 'Drag to draw. Double-click for 0' }, h('.live', null, bars), curve, h('.db', null, ['+12', '0', '−12'].map(t => h('span', null, t))), bands.map(b => b.el)), chips = h('.presets')
+  // The whole graph can be drawn on. Bands a fast hand jumps over are filled in.
+  let last
+  const at = e => { const r = curve.getBoundingClientRect(), in_ = (v, max) => Math.max(0, Math.min(max, v)); return [in_(Math.floor((e.clientX - r.left) / r.width * 10), 9), Math.round(12 - in_((e.clientY - r.top) / r.height * 24, 24))] }
+  box.onpointerdown = e => { if (e.button) return; box.setPointerCapture(e.pointerId); last = at(e); set(...last); bands[last[0]].r.focus({ preventScroll: true }) }
+  box.onpointermove = e => {
+    if (!last) return
+    const [i, g] = at(e), [from, was] = last, n = Math.abs(i - from)
+    for (let k = n ? 1 : 0; k <= n; k++) set(from + Math.sign(i - from) * k, n ? Math.round(was + (g - was) * k / n) : g)
+    last = [i, g]
+  }
+  box.onpointerup = box.onpointercancel = () => { if (last) { last = null; save() } }
+  box.ondblclick = e => { set(at(e)[0], 0); save() }
+  const extra = h('.bar')
   const show = () => {
     const name = curveName()
     on.checked = eq.on; box.classList.toggle('idle', !eq.on)
     bands.forEach((b, i) => b.set(eq.gains[i]))
-    line.setAttribute('d', eq.gains.reduce((d, g, i, all) => d + (i ? `C${10 * i} ${12 - all[i - 1]} ${10 * i} ${12 - g} ${10 * i + 5} ${12 - g}` : `M5 ${12 - g}`), ''))
+    line.setAttribute('d', wave(eq.gains)); fill.setAttribute('d', wave(eq.gains) + 'V12H0z')
     for (const c of chips.children) c.ariaPressed = c.textContent === name
     extra.replaceChildren(h('button.solid', { onclick: () => $('#dlg').close() }, 'Done'),
       ...name ? Object.hasOwn(ownCurves(), name) ? [h('button.quiet', { onclick: () => { const { [name]: _, ...rest } = ownCurves(); localStorage.curves = JSON.stringify(rest); list() } }, `Delete “${name}”`)] : []
         : [h('form.bar', { onsubmit: e => { e.preventDefault(); const n = field.value.trim(); if (Object.hasOwn(CURVES, n)) return toast('That name is taken.'); localStorage.curves = JSON.stringify({ ...ownCurves(), [n]: eq.gains }); list() } }, field, h('button.quiet', null, 'Save preset'))])
   }
   const field = h('input', { placeholder: 'Name your preset', ariaLabel: 'Preset name', required: true, maxLength: 24 })
-  const list = () => { chips.replaceChildren(...Object.entries(curves()).map(([name, c]) => h('button.chip', { onclick: () => { eq = { on: true, gains: [...c] }; show(); save() } }, name))); show() }
+  const list = () => { chips.replaceChildren(...Object.entries(curves()).map(([name, c]) => h('button.chip', { onclick: () => { eq = { on: true, gains: [...c] }; show(); save() } }, drawing(wave(c.map(g => g * 1.8))), name))); show() }
   list()
   // Settings shows the same switch and preset.
   $('#dlg').onclose = () => { $('#dlg').onclose = null; if (location.hash.startsWith('#/settings')) route() }
-  dialog('Equalizer', h('label.check', null, on, 'On'), chips, box,
+  dialog('Equalizer', h('label.check', null, on, 'On'), chips, box, h('.zones', null, ['Bass', 'Mids', 'Treble'].map(t => h('span', null, t))),
     s.exclusive ? h('.opt', null, h('span', null, 'Exclusive audio output is on, so the equalizer has no effect.'), h('button.quiet', { onclick: act(async () => { await invoke('player_options', { normalization: s.normalization, exclusive: false }); equalizer() }) }, 'Turn it off'))
-      : h('p.dim', null, 'Only for music played by Kaiku on this computer. Boosting turns the other bands down a little, so nothing distorts.'), extra)
+      : h('p.dim', null, 'Drag across the graph to draw your sound. Works for music Kaiku plays on this computer.'), extra)
+  if (prefs.lite || matchMedia('(prefers-reduced-motion:reduce)').matches) return
+  // The music itself, measured by the equalizer. Heights are relative to the loudest band lately, so a low volume shows too.
+  for (let top = -60; box.isConnected && $('#dlg').open; await new Promise(r => setTimeout(r, 60))) {
+    if (document.hidden) continue
+    const now = await invoke('eq_levels')
+    top = Math.max(top - .15, -60, ...now)
+    bars.forEach((b, i) => { b.style.transform = `scaleY(${Math.max(0, Math.min(1, (now[i] - top + 36) / 38))})` })
+  }
 }
 
 // ---- library sidebar

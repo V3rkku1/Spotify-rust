@@ -111,6 +111,11 @@ fn save_volume(cfg: State<'_, Config>, volume: u8) -> Result<(), String> {
     cfg.change(|s| s.volume = Some(volume.min(100))).map(drop)
 }
 
+#[tauri::command]
+fn eq_levels(p: State<'_, Soloist>) -> [f32; 10] {
+    p.eq.levels()
+}
+
 /// Heard at once; `save` when the slider is let go.
 #[tauri::command(async)]
 fn set_eq(p: State<'_, Soloist>, cfg: State<'_, Config>, eq: eq::Eq, save: bool) -> Result<(), String> {
@@ -393,7 +398,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, save_volume, set_eq, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
+            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, save_volume, set_eq, eq_levels, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")

@@ -254,15 +254,32 @@ dialog form input{width:100%}
 .copy span{color:var(--dim)}
 .wait{animation:breathe 1.6s ease-in-out infinite alternate}
 @keyframes breathe{to{opacity:.45}}
-#bands{position:relative;display:grid;grid-template-columns:repeat(10,1fr);height:250px;margin:18px 0 10px;padding:8px 0;border-radius:calc(18px*var(--round,1));background:#0003;box-shadow:inset 0 1px 6px #0004}
-#bands label{display:grid;grid-template-rows:20px 1fr 20px;justify-items:center;margin:0;font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
-#bands input{position:relative;writing-mode:vertical-lr;direction:rtl;width:30px;height:100%;background:none;cursor:grab}
-#bands input:active{cursor:grabbing}
+#dlg:has(#bands){width:min(780px,94vw)}
+#dlg:has(#bands)>.check{position:absolute;right:26px;top:26px;margin:0}
+#bands,.zones{--left:40px;padding:8px 12px 8px var(--left);display:grid}
+#bands{position:relative;grid-template-columns:repeat(10,1fr);height:290px;margin:16px 0 4px;border-radius:calc(18px*var(--round,1));background:light-dark(#0000000a,#0003);box-shadow:inset 0 1px 6px #0003;cursor:crosshair;touch-action:none}
+#bands label{display:grid;grid-template-rows:20px 1fr 20px;justify-items:center;margin:0;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;cursor:inherit;min-height:0}
+/* The graph takes the mouse; the sliders are for the keyboard and screen readers. */
+#bands input{position:relative;writing-mode:vertical-lr;direction:rtl;width:30px;height:100%;background:none;pointer-events:none}
 #bands input::-webkit-slider-runnable-track{width:1px;height:100%;margin:0 auto;background:var(--line)}
-#bands input::-webkit-slider-thumb{margin:0 0 0 -6.5px}
+#bands input::-webkit-slider-thumb{margin:0 0 0 -6.5px;box-shadow:0 0 0 3px var(--accent),0 2px 8px #0008}
 /* From the middle of a knob at the top to the middle of one at the bottom. */
-#bands svg{position:absolute;left:0;top:40px;width:100%;height:calc(100% - 80px);overflow:visible;pointer-events:none;background:linear-gradient(var(--line),var(--line)) center/100% 1px no-repeat}
+#bands :is(svg,.live,.db){position:absolute;top:40px;height:calc(100% - 80px);pointer-events:none}
+#bands :is(svg,.live){left:var(--left);width:calc(100% - var(--left) - 12px)}
+#bands svg{overflow:visible;--l:linear-gradient(var(--line),var(--line));background:var(--l) 0 0/100% 1px,var(--l) 0 25%/100% 1px,linear-gradient(var(--dim),var(--dim)) 0 50%/100% 1px,var(--l) 0 75%/100% 1px,var(--l) 0 100%/100% 1px;background-repeat:no-repeat}
 #bands path{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 7px var(--accent))}
+#bands path:first-child{fill:color-mix(in srgb,var(--accent),transparent 68%);stroke:none;filter:none}
+.db{left:0;width:calc(var(--left) - 8px);display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:11px;color:var(--dim)}
+.db span{height:0;line-height:0}
+/* The playing music, in blocks */
+.live{display:grid;grid-template-columns:repeat(10,1fr);justify-items:center;-webkit-mask:repeating-linear-gradient(to top,#000 0 5px,#0000 5px 8px)}
+.live i{width:72%;border-radius:2px;background:linear-gradient(to top,var(--accent2),var(--accent));opacity:.5;transform:scaleY(0);transform-origin:bottom;transition:transform .09s linear}
+.zones{grid-template-columns:3fr 4fr 3fr;padding-block:0;margin-bottom:12px;font-size:12px;color:var(--dim);text-align:center}
+.zones span{border-top:2px solid var(--line);margin:0 6px;padding-top:4px}
+.presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
+.presets .chip{flex-direction:column;gap:4px;padding:8px 4px 6px;border-radius:calc(12px*var(--round,1));font-size:12px}
+.presets svg{width:64px;height:24px}
+.presets path{vector-effect:non-scaling-stroke;stroke-width:2;stroke:var(--accent)}
 .ghosts i{display:block;height:42px;margin:12px 0;border-radius:calc(12px*var(--round,1));background:var(--raise);animation:breathe .9s ease-in-out infinite alternate}
 .lite :is(.ghosts i,.wait){animation:none}
 details{margin-top:12px}
@@ -463,7 +480,7 @@ dialog .looks{max-height:250px;overflow:auto}
 .quick{position:absolute;inset:0;width:100%;height:100%;padding:9px;background:#000a;color:#fff;opacity:0}
 .item .pic:hover .quick{opacity:1}
 .rail .quick{display:none}
-#bands.idle{opacity:.45}
+#bands.idle :is(svg,label,.live){opacity:.4}
 dialog form.bar{margin:0;flex:1}
 dialog form.bar input{flex:1;width:auto;min-width:120px}
 
