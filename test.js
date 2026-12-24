@@ -261,7 +261,7 @@ function fake() {
     await p.click('#settings'); await p.waitForSelector('text=Volume levelling'); await p.waitForSelector('text=You have version 1.2.3'); await shot(p, 'settings')
     await p.fill('.settings input[type=search]', 'exclusive'); assert.equal(await p.locator('.opt:visible').count(), 1)
     await p.check('.opt:has-text("Exclusive") input'); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'auto', exclusive: true })
-    await p.fill('.settings input[type=search]', ''); await p.click('.looks >> text=Paper'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Paper')
+    await p.fill('.settings input[type=search]', ''); await p.click('.looks >> text=Paper'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Paper'); assert.equal(await p.$eval('.opt.wide', e => getComputedStyle(e).color), await p.$eval('body', e => getComputedStyle(e).color))
     await go(p, '#/home', '.card'); await shot(p, 'light')
     await p.setViewportSize({ width: 340, height: 600 }); assert(await p.isHidden('main')); assert(await p.isVisible('#play') && await p.isVisible('#mini') && await p.isVisible('#close')); await shot(p, 'mini')
     const r = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])
@@ -286,7 +286,7 @@ function fake() {
     await p.click('[role=tab] >> text=Themes'); await p.click('.looks >> text=Kaiku'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Kaiku'); await go(p, '#/album/al1', '#page .track'); await shot(p, 'compact')
   })
   await test('themes: ready-made, own picture, save, share, add, code, way back', async () => {
-    for (const t of ['Cyberpunk', 'Idol stage', 'Old school', 'Terminal']) {
+    for (const t of ['Graphite', 'Silver', 'Cyberpunk', 'Idol stage', 'Old school', 'Terminal']) {
       await go(p, '#/theme', '.looks'); await p.click(`.looks >> text=${t}`); await p.waitForSelector(`.looks [aria-pressed=true] >> text=${t}`); await p.waitForTimeout(shots ? 900 : 50)
       await shot(p, 'theme-' + t.split(' ')[0].toLowerCase()); await go(p, '#/home', '.card'); await p.waitForTimeout(shots ? 900 : 50); await shot(p, 'home-' + t.split(' ')[0].toLowerCase())
     }

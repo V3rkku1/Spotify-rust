@@ -472,14 +472,14 @@ dialog form.bar input{flex:1;width:auto;min-width:120px}
 .hero{position:relative}
 .hero :is(.kind,p){color:color-mix(in srgb,var(--text),transparent 15%)}
 .hero::before{content:"";position:absolute;inset:-8px -10px -120px;z-index:-1;border-radius:calc(26px*var(--round,1)) calc(26px*var(--round,1)) 0 0;background:linear-gradient(light-dark(color-mix(in srgb,var(--tint,transparent),transparent 60%),color-mix(in srgb,var(--tint,transparent),transparent 25%)),transparent)}
-.wide{min-height:250px;padding:18px;border-radius:calc(22px*var(--round,1));overflow:hidden;color:#fff}
-.wide::before{display:none}
-.wide .pic{position:absolute;inset:0;width:auto;height:auto;border-radius:0}
-.wide .pic img{object-fit:cover;object-position:50% 25%}
-.wide .pic::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 25%,#000c)}
-.wide>div:last-child{position:relative}
-.wide h1{font-size:44px}
-.wide :is(p,.kind){color:#fffc}
+.hero.wide{min-height:250px;padding:18px;border-radius:calc(22px*var(--round,1));overflow:hidden;color:#fff}
+.hero.wide::before{display:none}
+.hero.wide .pic{position:absolute;inset:0;width:auto;height:auto;border-radius:0}
+.hero.wide .pic img{object-fit:cover;object-position:50% 25%}
+.hero.wide .pic::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 25%,#000c)}
+.hero.wide>div:last-child{position:relative}
+.hero.wide h1{font-size:44px}
+.hero.wide :is(p,.kind){color:#fffc}
 .stick{position:sticky;top:-8px;z-index:1;flex-wrap:nowrap;height:52px;margin:4px 0;container-type:scroll-state}
 .stick>b{display:none;flex:0 1 auto;font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 8px}
 .stick>*{flex-shrink:0}
@@ -534,3 +534,43 @@ dialog form.bar input{flex:1;width:auto;min-width:120px}
 dialog>input[type=search]{width:100%;margin-bottom:10px}
 #vol{min-width:60px}
 @media(max-width:1120px){#view{display:none}#dock{gap:12px}#tools button{padding:7px 5px}}
+
+/* ---- soft: gray surfaces, thin lines, one frosted player, color only where it means something */
+[data-frame=soft]{--track:color-mix(in srgb,var(--text),transparent 80%)}
+[data-frame=soft] :is(.glass,.solid,#play,.quiet,.chip,.tiles .card,nav a,#places a,.item){box-shadow:none!important;background-image:none}
+[data-frame=soft] .glass{border-color:transparent}
+[data-frame=soft] :is(#side,#panel){border-radius:calc(18px*var(--round,1))}
+[data-frame=soft] :is(#dock,#menu,dialog){background-color:color-mix(in srgb,var(--deep),transparent 22%)!important;border:1px solid var(--line);box-shadow:0 12px 40px -10px #0006!important;backdrop-filter:blur(var(--blur)) saturate(1.8)!important}
+[data-frame=soft].lite :is(#dock,#menu,dialog){background-color:var(--deep)!important;backdrop-filter:none!important}
+[data-frame=soft] dialog{border-radius:calc(20px*var(--round,1))}
+[data-frame=soft] dialog::backdrop{background:#0006}
+[data-frame=soft] :is(.name,.item b,#title,.kind){text-shadow:none}
+[data-frame=soft] h1{font-size:34px;font-weight:700;letter-spacing:-.022em}
+[data-frame=soft] h2{font-size:20px;font-weight:700}
+[data-frame=soft] #upnext h2{font-size:15px}
+[data-frame=soft] h2 a{color:var(--accent)}
+[data-frame=soft] :is(#places a,.item,.track,#menu button){border-radius:calc(9px*var(--round,1))}
+[data-frame=soft] #places svg{color:var(--accent)}
+[data-frame=soft] :is(.solid,.card .go){background:var(--accent)}
+[data-frame=soft] .quiet{color:var(--accent)}
+[data-frame=soft] .stick .quiet:not(.on){color:var(--text)}
+[data-frame=soft] :is(.solid,.quiet){border-radius:calc(10px*var(--round,1));font-weight:600;padding-block:7px}
+[data-frame=soft] #play{background:none;color:var(--text)}
+[data-frame=soft] #play:hover{background:var(--raise)}
+[data-frame=soft] #play svg{width:28px;height:28px}
+[data-frame=soft] :is(.card,.hero,#art) .pic,[data-frame=soft] #art{border-radius:calc(10px*var(--round,1));box-shadow:0 6px 20px -8px #0007}
+[data-frame=soft] .round .pic{border-radius:50%}
+[data-frame=soft] .hero.wide .pic,[data-frame=soft] .tiles .pic{border-radius:0;box-shadow:none}
+[data-frame=soft] input[type=range]:not(:hover,:focus-visible)::-webkit-slider-thumb{opacity:0}
+[data-frame=soft] #dock input[type=range]{--accent:var(--dim)}
+[data-frame=soft] :is(.opt,#bands) input[type=range]::-webkit-slider-thumb{opacity:1!important}
+[data-frame=soft] .switch:checked{background:#34c759}
+[data-frame=soft] :is(#kinds,#maker [role=tablist]){background:var(--raise);border-radius:calc(9px*var(--round,1));padding:2px;gap:0;width:fit-content}
+[data-frame=soft] #side #kinds{margin:4px 8px 8px;flex-wrap:nowrap;width:auto}
+[data-frame=soft] #kinds .chip{flex:1;padding:4px 2px}
+[data-frame=soft] :is(#kinds,[role=tablist]) .chip{background:none;border-radius:calc(7px*var(--round,1))}
+[data-frame=soft] :is(#kinds,[role=tablist]) .chip:is([aria-pressed=true],[aria-selected=true]){background:light-dark(#fff,#636366);color:var(--text);box-shadow:0 1px 4px #0003!important}
+[data-frame=soft] .cards section{background:var(--deep);border:0;border-radius:calc(12px*var(--round,1))}
+[data-frame=soft] :is(#q,.bar select,.opt select,input[type=search]){border-color:transparent;border-radius:calc(10px*var(--round,1))}
+[data-frame=soft] dialog{background-color:color-mix(in srgb,var(--deep),transparent 8%)!important}
+[data-frame=soft].lite dialog{background-color:var(--deep)!important}

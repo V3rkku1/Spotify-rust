@@ -23,7 +23,7 @@ const SHAPE = {
   // `hide` belongs to the theme; `away` is what the person hid, and stays when the theme changes.
   hide: new Set(Object.keys(PART)), away: new Set(Object.keys(PART)),
   dock: { card: 'Floating', bar: 'Full width' }, sidewidth: [276, 200, 380], cards: [150, 110, 240],
-  layout: { side: 'In the sidebar', top: 'At the top' }, frame: { glass: 'Glass', flat: 'Flat', neon: 'Neon lines', bevel: 'Old windows', bare: 'None' }, round: [100, 0, 150], blur: [18, 0, 40], solid: [0, 0, 100],
+  layout: { side: 'In the sidebar', top: 'At the top' }, frame: { glass: 'Glass', flat: 'Flat', neon: 'Neon lines', soft: 'Soft', bevel: 'Old windows', bare: 'None' }, round: [100, 0, 150], blur: [18, 0, 40], solid: [0, 0, 100],
   font: names(FONTS), caps: false, size: [100, 85, 130], compact: false,
   fx: { none: 'None', petals: 'Petals', hearts: 'Hearts', notes: 'Notes', stars: 'Stars', snow: 'Snow', bubbles: 'Bubbles', rain: 'Rain', code: 'Falling code', grid: 'Neon grid' }, fxcount: [40, 5, 120], fxspeed: [50, 10, 150], scan: false,
   hover: { none: 'None', lift: 'Lift', bounce: 'Bounce', glitch: 'Glitch', shine: 'Glow' }, turn: { fade: 'Fade', slide: 'Slide', zoom: 'Zoom', glitch: 'Glitch', none: 'None' }, spark: { none: 'None', stars: 'Stars', hearts: 'Hearts', notes: 'Notes', petals: 'Petals', bubbles: 'Bubbles' },
@@ -50,6 +50,8 @@ export function clean(p) {
 
 const READY = {
   Kaiku: {},
+  Graphite: { back: 'plain', base: '#1c1c1e', panel: '#2c2c2e', ink: '#f5f5f7', accent: '#ff375f', accent2: '#64d2ff', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
+  Silver: { theme: 'light', back: 'plain', base: '#ffffff', panel: '#f2f2f7', ink: '#1d1d1f', accent: '#d70015', accent2: '#0071e3', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
   Minimal: { back: 'plain', base: '#0c0c0e', panel: '#0c0c0e', ink: '#ededf0', accent: '#f4f4f5', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'news', 'verse', 'stats', 'maker', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
   'Minimal light': { theme: 'light', back: 'plain', base: '#fbfbfa', panel: '#fbfbfa', ink: '#18181b', accent: '#18181b', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'news', 'verse', 'stats', 'maker', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
   Glow: { back: 'glow', layout: 'top' }, Black: { back: 'plain', dark: 100, glow: 0 }, Midnight: { back: 'glow', dark: 82, glow: 22, accent: '#8ea2ff' }, Paper: { theme: 'light', back: 'glow', accent: '#d9542f', glow: 25 },
