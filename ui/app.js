@@ -26,10 +26,12 @@ function saveButton(uri, state, words) {
   const draw = () => { b.replaceChildren(words ? words[+on] : icon('heart', on)); b.classList.toggle('on', on); b.ariaPressed = on }
   if (words) b.className = 'quiet'
   Promise.resolve(state).then(v => { on = !!v; draw() }, () => {})
-  b.onclick = act(async () => { await setSaved(uri, !on); on = !on; draw(); toast(on ? 'Saved to your library' : 'Removed from your library') })
+  b.onclick = act(async () => { await setSaved(uri, !on); toast(on ? 'Saved to your library' : 'Removed from your library') })
   draw()
+  b.dataset.save = uri; b.show = v => { on = v; draw() }
   return b
 }
+addEventListener('saved', ({ detail: d }) => document.querySelectorAll('[data-save]').forEach(b => { if (b.dataset.save === d.uri) b.show(d.on) }))
 
 // ---- menus
 async function myPlaylists() {
@@ -116,7 +118,7 @@ function pager(box, first, read, render) {
       // Off-screen groups of rows are skipped entirely. Tracking each row alone was slow in long lists.
       if (nodes[0]?.matches('.track')) {
         const group = h('.group', null, nodes)
-        group.style.containIntrinsicHeight = `auto ${nodes.length * 54}px`
+        group.style.containIntrinsicHeight = `auto ${nodes.length * 46}px`
         box.append(group)
       } else box.append(...nodes)
       if (!n) box.replaceWith(empty('Nothing here yet.'))
@@ -166,7 +168,7 @@ const PAGES = {
   async home() {
     const hour = new Date().getHours()
     const [recent, lists, artists, tracks, fresh] = await Promise.allSettled([
-      recall('/me/player/recently-played?limit=50', 2), recall('/me/playlists?limit=20'), recall('/me/top/artists?limit=10&time_range=short_term', 60),
+      recall('/me/player/recently-played?limit=50', 2), recall('/me/playlists?limit=50'), recall('/me/top/artists?limit=10&time_range=short_term', 60),
       recall('/me/top/tracks?limit=10&time_range=short_term', 60), recall('/search?q=tag:new&type=album&limit=10', 60)])
     const val = (r, f) => r.status === 'fulfilled' ? f(r.value) ?? [] : []
     const albums = new Map(val(recent, r => r.items).map(i => [i.track.album?.uri, i.track.album]))
@@ -174,7 +176,7 @@ const PAGES = {
     if ([recent, lists, artists, tracks, fresh].every(r => r.status === 'rejected')) throw recent.reason
     return [h('h1.hello', null, `${hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}${me.display_name ? `, ${me.display_name}` : ''}`),
       albums.size > 0 && h('section.recent', null, h('h2', null, 'Jump back in', h('a', { href: '#/stats/recent' }, 'See all')), h('.tiles', null, [...albums.values()].slice(0, 6).map(card))),
-      section('Your playlists.lists', val(lists, r => r.items), '#/library/playlists'),
+      section('Your playlists.lists', val(lists, r => r.items.slice(0, 20)), '#/library/playlists'),
       section('On repeat this month.repeat', val(tracks, r => r.items), '#/stats/short_term'),
       section('Your artists.artists', val(artists, r => r.items)),
       section('New albums.fresh', val(fresh, r => r.albums?.items))]
@@ -218,23 +220,26 @@ const PAGES = {
       list = pager(h('.grid'), path, r => r.artists ?? r, items => items.map(i => card(open(i))))
       if (tab === 'playlists') extra = h('button.solid', { onclick: () => editPlaylist() }, 'New playlist')
     }
-    return [h('h1', null, 'Library'), h('.bar', null, chips), h('.bar', null, extra, filter(list)), list]
+    return [h('h1', null, 'Library'), h('.bar', null, chips, extra, filter(list)), list]
   },
 
   async album(id) {
+    const songs = `/albums/${id}/tracks?limit=50`
+    get(songs) // asked for early, so the list is there as soon as the page is
     const a = await get(`/albums/${id}`)
     const total = a.tracks.items.reduce((s, t) => s + t.duration_ms, 0)
-    const list = pager(h('div'), `/albums/${id}/tracks?limit=50`, r => r, (items, n) => rows(items.map(t => ({ ...norm(t), images: a.images })), n, { album: false, each: (t, i) => ({ onplay: () => play({ context: a.uri, offset: { position: i } }) }) }))
+    const list = pager(h('div'), songs, r => r, (items, n) => rows(items.map(t => ({ ...norm(t), images: a.images })), n, { album: false, each: (t, i) => ({ onplay: () => play({ context: a.uri, offset: { position: i } }) }) }))
     return [hero(a, { single: 'Single', compilation: 'Compilation' }[a.album_type] ?? 'Album', [a.artists.flatMap((x, i) => [i ? ', ' : '', h('a', { href: hrefOf(x.uri) }, x.name)]), ` · ${a.release_date} · ${plural(a.total_tracks, 'track')}${a.tracks.next ? '' : ` · ${time(total)}`}`].flat()),
       playButtons(a.uri, [saveButton(a.uri, saved([a.uri]).then(r => r[0]), ['Save', 'Saved']), moreButton(a.uri)]), list,
       h('p.dim', null, [a.label, ...(a.copyrights ?? []).map(c => c.text)].filter(Boolean).join(' · '))]
   },
 
   async artist(id) {
-    const a = await get(`/artists/${id}`)
     const albums = kind => get(`/artists/${id}/albums?include_groups=${kind}&limit=10`).then(r => r.items, () => [])
+    const records = ['album', 'single', 'appears_on'].map(albums)
+    const a = await get(`/artists/${id}`)
     // The top-tracks endpoint is gone; search by artist is the closest thing left.
-    const [found, full, singles, on] = await Promise.all([get(`/search?q=${enc(`artist:"${a.name}"`)}&type=track&limit=10`).then(r => r.tracks.items, () => []), albums('album'), albums('single'), albums('appears_on')])
+    const [found, full, singles, on] = await Promise.all([get(`/search?q=${enc(`artist:"${a.name}"`)}&type=track&limit=10`).then(r => r.tracks.items, () => []), ...records])
     const songs = found.filter(t => t?.artists.some(x => x.id === id)).map(norm)
     return [hero(a, 'Artist', a.genres?.join(', ')), playButtons(a.uri, [saveButton(a.uri, saved([a.uri]).then(r => r[0]), ['Follow', 'Following']), moreButton(a.uri)]),
       songs.length > 0 && h('section', null, h('h2', null, 'Songs'), await rows(songs, 0, { each: (_, i) => ({ onplay: () => play({ uris: songs.slice(i).map(t => t.uri) }) }) })),
@@ -246,6 +251,8 @@ const PAGES = {
   },
 
   async playlist(id) {
+    const songs = `/playlists/${id}/items?limit=100&additional_types=track,episode`
+    get(songs)
     const p = await get(`/playlists/${id}?fields=id,uri,name,description,images,owner,public,collaborative,snapshot_id,items.total`)
     const mine = canEdit(p)
     const count = p.items?.total ?? p.tracks?.total
@@ -254,7 +261,7 @@ const PAGES = {
     const buttons = [p.owner.id === me.id ? h('button.quiet', { onclick: () => editPlaylist(p) }, 'Edit') : saveButton(p.uri, saved([p.uri]).then(r => r[0]), ['Save', 'Saved']), moreButton(p.uri)]
     const box = h('div')
     let from
-    const list = pager(box, `/playlists/${id}/items?limit=100&additional_types=track,episode`, r => r, async (items, n) => {
+    const list = pager(box, songs, r => r, async (items, n) => {
       const all = items.map((i, k) => ({ t: i.item ?? i.track, at: n + k })).filter(x => x.t?.uri).map(x => ({ ...norm(x.t), at: x.at }))
       const nodes = await rows(all, n, { each: t => ({
         onplay: () => play({ context: p.uri, offset: { position: t.at } }),
@@ -548,7 +555,7 @@ async function route() {
   if (here && page.ariaBusy !== 'true') spots.set(here, page.scrollTop)
   const [name = 'home', ...args] = location.hash.slice(2).split('/').filter(Boolean).map(decodeURIComponent)
   document.querySelectorAll('nav a, #places a').forEach(a => { const [, to, sub] = a.hash.split('/'); a.ariaCurrent = to === name && (to !== 'library' || sub === args[0]) ? 'page' : null })
-  if (name === 'search' && document.activeElement !== $('#q')) $('#q').value = args[1] ?? ''
+  if (document.activeElement !== $('#q')) $('#q').value = name === 'search' ? args[1] ?? '' : ''
   mark()
   document.body.classList.toggle('words', name === 'lyrics')
   $('#words').classList.toggle('on', name === 'lyrics')
@@ -585,7 +592,7 @@ addEventListener('fresh', () => { clearTimeout(freshen); freshen = setTimeout(()
 
 let typing
 $('#q').onfocus = () => { if (!$('#q').value) location.hash = '#/search' }
-$('#q').oninput = () => {
+$('#q').oninput = e => {
   clearTimeout(typing)
   typing = setTimeout(() => {
     const q = $('#q').value.trim()
@@ -594,8 +601,11 @@ $('#q').oninput = () => {
     const now = location.hash.split('/')
     const to = q ? `#/search/${now[1] === 'search' && now[2] || 'all'}/${enc(q)}` : '#/search'
     now[1] === 'search' ? (history.replaceState(null, '', to), route()) : location.hash = to
-  }, 450)
+  }, e ? 350 : 0)
 }
+$('#q').onkeydown = e => { if (e.key === 'Enter') $('#q').oninput() }
+// Every icon button says what it does.
+addEventListener('pointerover', e => { const b = e.target.closest?.('button[aria-label]'); if (b) b.title = b.ariaLabel })
 for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', () => { location.hash = '#/settings' }], ['#equalizer', 'eq', act(equalizer)], ['#customize', 'brush', () => { location.hash = '#/theme' }], ['#fold', 'rail', () => fold(!document.body.classList.contains('rail'))], ['#hide', 'close', () => panel(true)], ['#zen', 'full', act(() => zen())], ['#add', 'add', () => editPlaylist()], ['#min', 'min', () => win.minimize()], ['#max', 'max', () => win.toggleMaximize()], ['#close', 'close', () => win.close()]]) { $(id).append(icon(name)); $(id).onclick = fn }
 
 addEventListener('keydown', e => {

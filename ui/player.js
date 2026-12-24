@@ -14,7 +14,7 @@ function setItem(item) {
   const same = item?.uri === S.item?.uri
   S.item = item
   if (same) return
-  if (sleepAtEnd && item) { sleepAtEnd = false; act(pause)(); toast('Sleep timer: paused') }
+  if (sleepAtEnd && item) { sleepAtEnd = false; $('#sleep').classList.remove('on'); act(pause)(); toast('Sleep timer: paused') }
   S.liked = false
   if (item?.uri) api('GET', `/me/library/contains?uris=${encodeURIComponent(item.uri)}`).then(r => { if (S.item?.uri === item.uri) { S.liked = r[0]; draw() } }, () => {})
 }
@@ -200,7 +200,12 @@ export async function toggle() {
   await (S.item ? assume({ playing: true, at: Date.now(), speed: 1 }, go) : go())
   soon()
 }
-export async function skip(dir) { S.local ? await send({ command: `skip_${dir}` }) : await api('POST', `/me/player/${dir === 'next' ? 'next' : 'previous'}`); soon() }
+export async function skip(dir) {
+  // Nothing is active, as after a restart: there's no next song until this one plays.
+  if (idle()) { await toggle(); await until(() => S.local || S.device, 8e3) }
+  S.local ? await send({ command: `skip_${dir}` }) : await api('POST', `/me/player/${dir === 'next' ? 'next' : 'previous'}`)
+  soon()
+}
 export async function seek(ms) {
   ms = Math.max(0, Math.round(ms))
   S.pos = ms; S.at = Date.now()
@@ -244,10 +249,9 @@ export async function like() {
   if (!S.item) return
   const { uri } = S.item
   await write(S.liked ? 'DELETE' : 'PUT', `/me/library?uris=${encodeURIComponent(uri)}`)
-  S.liked = !S.liked
   toast(S.liked ? 'Saved to your library' : 'Removed from your library')
-  draw()
 }
+addEventListener('saved', ({ detail: d }) => { if (d.uri === S.item?.uri) { S.liked = d.on; draw() } })
 let loud = 50
 export const mute = () => { if (S.volume) { loud = S.volume; return volume(0, false) } return volume(loud) }
 
@@ -309,7 +313,7 @@ export function draw() {
   const device = S.local ? 'This PC' : S.device ?? (coming() ? 'Starting…' : engine.paired ? 'This PC' : 'Choose a device')
   once('device', device, () => $('#device').replaceChildren(icon('device'), h('span', null, device)))
   const next = S.queue.slice(0, 8)
-  once('next', next.map(q => q.uri + q.name).join(), () => $('#upnext div').replaceChildren(...next.map(q => h('.small.track', { onclick: act(() => play({ uris: [q.uri] })) }, pic(q.images, 40), h('.cell', null, h('.name', null, q.name), h('p', null, q.artists.map(a => a.name).join(', ')))))))
+  once('next', next.map(q => q.uri + q.name).join(), () => $('#upnext div').replaceChildren(...next.map((q, i) => h('.small.track', { onclick: act(() => play({ uris: S.queue.slice(i).map(x => x.uri) })) }, pic(q.images, 40), h('.cell', null, h('.name', null, q.name), h('p', null, q.artists.map(a => a.name).join(', ')))))))
   tick()
 }
 const fill = r => r.style.setProperty('--fill', r.value / r.max * 100 + '%')

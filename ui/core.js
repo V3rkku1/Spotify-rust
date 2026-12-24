@@ -94,10 +94,11 @@ export function recall(path, minutes) {
 }
 export const forget = account => { cache.clear(); if (account) Object.keys(localStorage).filter(k => k.startsWith('page:')).forEach(k => localStorage.removeItem(k)) }
 export async function write(method, path, body, jpeg) {
-  const r = await api(method, path, body, jpeg)
-  forget()
-  // Track saves don't change the sidebar, so they don't cost a reload.
-  if (!path.includes('/items') && !/uris=spotify%3A(track|episode)/.test(path)) dispatchEvent(new Event('library'))
+  const r = await api(method, path, body, jpeg), song = /uris=spotify%3A(track|episode)/.test(path)
+  // Saving a song changes nothing on other pages, so they stay cached and the sidebar isn't reloaded.
+  if (song) for (const k of cache.keys()) { if (/^\/me\/(library|tracks|episodes)/.test(k)) cache.delete(k) } else forget()
+  if (path.startsWith('/me/library?uris=')) dispatchEvent(new CustomEvent('saved', { detail: { uri: decodeURIComponent(path.slice(17)), on: method === 'PUT' } }))
+  if (!path.includes('/items') && !song) dispatchEvent(new Event('library'))
   return r
 }
 
