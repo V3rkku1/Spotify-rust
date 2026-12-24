@@ -332,7 +332,7 @@ export function draw() {
   once('next', next.map(q => q.uri + q.name).join(), () => $('#upnext div').replaceChildren(...next.map((q, i) => h('.small.track', { onclick: act(() => play({ uris: S.queue.slice(i).map(x => x.uri) })) }, pic(q.images, 40), h('.cell', null, h('.name', null, q.name), h('p', null, q.artists.map(a => a.name).join(', ')))))))
   tick()
 }
-const fill = r => r.style.setProperty('--fill', r.value / r.max * 100 + '%')
+const fill = r => (r.id === 'seek' ? r.parentNode : r).style.setProperty('--fill', r.value / r.max * 100 + '%')
 function tick() {
   if (dragging) return
   $('#seek').value = position()

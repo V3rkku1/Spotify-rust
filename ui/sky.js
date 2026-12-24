@@ -17,18 +17,45 @@ void main() {
   col += mix(b, vec3(1), .35) * exp(-abs(f - .52) * 26.) * (.16 + high * .3) * smoothstep(.35, .6, r.x);
   // The time of day: how bright the light is, and what glows at the horizon.
   col = col * sun.a + sun.rgb * smoothstep(1.05, 0., p.y + (q.x - .5) * .6) * (.3 + fold * .55);
+  // Soft lights that float up and twinkle, more of them at night.
+  for (float i = 0.; i < 2.; i++) {
+    vec2 g = p * (3.5 + i * 2.5) + vec2(sin(t * .12 + i) * .3, -t * (.16 + i * .07)), id = floor(g);
+    float lot = hash(id + i * 17.);
+    vec2 off = fract(g) - .5 - (vec2(hash(id + 3.1), hash(id + 7.7)) - .5) * .6;
+    col += mix(b, vec3(1), .5) * smoothstep(.17, .0, length(off)) * step(.62, lot) * (.5 + .5 * sin(t * (1. + lot) + lot * 40.)) * (.62 - sun.a * .32 + high * .4);
+  }
   // Light under the mouse, and a ring that runs out from a click or a new song.
   float near = length(p - mouse);
   col += mix(a, b, q.y) * exp(-near * near * 9.) * (.25 + fold * .5);
   float ring = (length(p - wave.xy) - wave.z * 2.6) * 7.;
   col += mix(c, vec3(1), .45) * exp(-ring * ring) * max(0., 1. - wave.z) * (.3 + fold);
+  col *= min(1., .4 / max(.001, dot(col, vec3(.21, .72, .07)))); // white text on it stays readable
   gl_FragColor = vec4(col + (hash(gl_FragCoord.xy + t) - .5) / 90., 1);
 }`
 let gl, put, timer, n = 0, clock = 0, top = -60, music = [0, 0], now = [0, 0], colors = [], wanted = [], last = 0, song
 const spot = [-9, -9], aim = [-9, -9], wave = [0, 0, 1]
 const canvas = document.createElement('canvas')
 canvas.id = 'sky'; canvas.ariaHidden = 'true'; canvas.hidden = true
-$('#glow').after(canvas)
+const silk = canvas.cloneNode(), ink = silk.getContext('2d'), bands = Array(10).fill(0)
+silk.id = 'silk'
+$('#glow').after(canvas, silk)
+/** Full screen: threads of light that swing with ten bands of the music, or gently by themselves. */
+function weave(step) {
+  const { width: W, height: H } = silk
+  ink.globalCompositeOperation = 'source-over'; ink.clearRect(0, 0, W, H)
+  ink.globalCompositeOperation = 'lighter'; ink.lineWidth = 1.6
+  for (let i = 0; i < 10; i++) {
+    heard[i] += ((bands[i] || 0) - heard[i]) * Math.min(1, (bands[i] > heard[i] ? .5 : .12) * step)
+    const swing = H * (.07 + heard[i] * .26), c = colors[i % 3].map(v => Math.round(Math.min(1, v * 1.5 + .12) * 255))
+    ink.strokeStyle = `rgb(${c.join(' ')} / ${.3 + heard[i] * .6})`; ink.beginPath()
+    for (let x = 0; x <= W; x += 10) {
+      const k = x / W
+      ink.lineTo(x, H * .68 + Math.sin(k * Math.PI) * swing * (Math.sin(k * (5 + i * .7) + clock * (1.1 + i * .13)) + .5 * Math.sin(k * (11 - i * .4) - clock * 1.7 + i)))
+    }
+    ink.stroke()
+  }
+}
+const heard = Array(10).fill(0)
 
 function start() {
   gl = canvas.getContext('webgl', { alpha: false, antialias: false, powerPreference: 'low-power' })
@@ -58,13 +85,14 @@ async function hear() {
   top = Math.max(top - .15, -60, ...l)
   const part = (from, to) => Math.max(0, Math.min(1, (Math.max(...l.slice(from, to)) - top + 24) / 24))
   music = [part(0, 3) ** 2, part(6, 10) ** 2]
+  l.forEach((_, i) => { bands[i] = part(i, i + 1) ** 2 })
 }
 function frame() {
   // 30 times a second, or 5 while another app is in front.
   if (document.hidden || n++ % (document.hasFocus() ? 1 : 6)) return
   const going = document.body.classList.contains('going'), time = performance.now(), step = Math.min(time - last, 200) / 33 // a late frame moves further, so nothing stutters
   last = time
-  if (going && $('#equalizer').classList.contains('on')) { if (n % 2) hear() } else music = [0, 0]
+  if (going && $('#equalizer').classList.contains('on')) { if (n % 2) hear() } else { music = [0, 0]; bands.fill(0) }
   now = now.map((v, i) => v + (music[i] - v) * (music[i] > v ? .5 : .12))
   clock += ((going ? .05 : .015) + now[0] * .06) * step
   wave[2] = Math.min(1, wave[2] + .024 * step)
@@ -79,9 +107,12 @@ function frame() {
   colors = colors.map((c, i) => c.map((v, j) => v + (wanted[i][j] - v) * .06))
   put('t', clock); put('bass', now[0]); put('high', now[1]); put('wave', ...wave); put('mouse', ...spot); ['a', 'b', 'c'].forEach((k, i) => put(k, ...colors[i]))
   gl.drawArrays(gl.TRIANGLES, 0, 3)
+  silk.hidden = !document.body.classList.contains('zen') || document.body.classList.contains('words')
+  if (!silk.hidden) weave(step)
 }
 function fit() {
   canvas.width = innerWidth / 6; canvas.height = innerHeight / 6
+  silk.width = innerWidth; silk.height = innerHeight * .5
   gl.viewport(0, 0, canvas.width, canvas.height); put('size', canvas.width, canvas.height); n = 0; frame()
 }
 addEventListener('resize', () => timer && fit())
@@ -101,6 +132,6 @@ canvas.addEventListener('webglcontextrestored', () => { if (document.documentEle
 /** True while it draws. The still glow behind it shows when it can't. */
 export function setSky(on) {
   on = !!on && (gl ? true : gl !== false && start())
-  if (on !== !!timer) { clearInterval(timer); timer = on ? setInterval(() => requestAnimationFrame(frame), 33) : 0; canvas.hidden = !on; on ? fit() : $('#art').style.scale = '' }
+  if (on !== !!timer) { clearInterval(timer); timer = on ? setInterval(() => requestAnimationFrame(frame), 33) : 0; canvas.hidden = !on; silk.hidden = true; on ? fit() : $('#art').style.scale = '' }
   return on
 }

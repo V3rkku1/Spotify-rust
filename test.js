@@ -288,7 +288,7 @@ function fake() {
     await q.click('.lists .card a >> nth=1'); await q.waitForFunction(() => document.querySelector('.hero .pic')?.style.viewTransitionName === 'cover'); await q.waitForFunction(() => document.querySelector('.hero .pic').style.viewTransitionName === '')
     // The cover travels to full screen and back, also with quick presses.
     await q.evaluate(() => { for (const k of ['f', 'f']) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) }); await q.waitForSelector('body.zen'); await q.waitForFunction(() => !document.querySelector('#art').style.viewTransitionName)
-    await q.keyboard.press('Escape'); await q.waitForSelector('body:not(.zen)'); await q.waitForFunction(() => { const c = window.calls.findLast(c => c[0] === 'fullscreen'); return c[1] === false })
+    assert(await q.isVisible('#silk')); await q.keyboard.press('Escape'); await q.waitForSelector('body:not(.zen)'); await q.waitForSelector('#silk', { state: 'hidden' }); await q.waitForFunction(() => { const c = window.calls.findLast(c => c[0] === 'fullscreen'); return c[1] === false })
     // A page wears its cover's colors and gives them back. Albums stand in a row, the middle one in front.
     const glow = () => q.evaluate(() => getComputedStyle(document.querySelector('#page')).getPropertyValue('--glow')), song = await q.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--glow'))
     await go(q, '#/artist/ar0', '.hero.wide'); await q.waitForSelector('#page.tinted'); assert.notEqual(await glow(), song); await go(q, '#/library/albums', '.flow .card'); await q.waitForSelector('#page:not(.tinted)'); assert.equal(await glow(), song)

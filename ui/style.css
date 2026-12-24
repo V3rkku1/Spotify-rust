@@ -736,6 +736,39 @@ dialog>input[type=search]{width:100%;margin-bottom:10px}
 [data-frame=aurora] .flow :is(b,p){animation:named linear both;animation-timeline:view(inline)}
 @keyframes named{0%,42%{opacity:0}50%{opacity:1}58%,to{opacity:0}}
 }
+/* The app opens like a curtain: each part comes in from its own side. */
+[data-frame=aurora] nav{animation:curtain .9s cubic-bezier(.2,.9,.25,1) backwards;--from:0 -60px}
+[data-frame=aurora] #side{animation:curtain 1s .08s cubic-bezier(.2,.9,.25,1) backwards;--from:-110% 0}
+[data-frame=aurora] #panel{animation:curtain 1s .16s cubic-bezier(.2,.9,.25,1) backwards;--from:110% 0}
+[data-frame=aurora] .zen #panel{animation:none}
+[data-frame=aurora] #dock{animation:curtain 1.1s .24s cubic-bezier(.2,.9,.25,1) backwards;--from:0 140%}
+@keyframes curtain{from{translate:var(--from);opacity:0}}
+/* A record slides out from behind the cover you point at, and spins. */
+[data-frame=aurora] .card:not(.round,.tiles *,.flow *){isolation:isolate}
+[data-frame=aurora] .card:not(.round,.tiles *,.flow *):hover{z-index:2}
+[data-frame=aurora] .card:not(.round,.tiles *,.flow *) a::before{content:"";position:absolute;z-index:-1;inset:14px 14px auto;aspect-ratio:1;border-radius:50%;opacity:0;background:radial-gradient(circle,#0a0a0d 0 3%,var(--accent) 3.5% 17%,#0a0a0d 17.5% 19%,transparent 19.5%),conic-gradient(#fff0,#ffffff38 8%,#fff0 18% 42%,#ffffff2b 55%,#fff0 66%),repeating-radial-gradient(circle,#1a1a22 0 2px,#0a0a0d 2px 4px);transition:translate .6s var(--spring),opacity .15s}
+[data-frame=aurora] .card:not(.round,.tiles *,.flow *):hover a::before{opacity:1;translate:30% 0;animation:spin 3s linear infinite}
+/* Playing: a light runs along the song's row, and rings leave the play button. */
+[data-frame=aurora] .track.playing{position:relative;overflow:hidden}
+[data-frame=aurora] .going .track.playing::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 42%,color-mix(in srgb,var(--accent),transparent 62%) 50%,transparent 58%);animation:run 4.5s ease-in-out infinite}
+@keyframes run{from{transform:translateX(-60%)}60%,to{transform:translateX(60%)}}
+[data-frame=aurora] #play::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--accent);opacity:0;pointer-events:none}
+[data-frame=aurora] .going #play::after{animation:ring 2.4s ease-out infinite}
+/* The played part of the song is a wave that rolls while music plays. */
+#wave{display:none}
+@supports(anchor-name:--seek){
+[data-frame=aurora]:not(.lite) #seek{anchor-name:--seek}
+[data-frame=aurora]:not(.lite) #seek::-webkit-slider-runnable-track{background:linear-gradient(90deg,#0000 var(--fill,0%),var(--track) var(--fill,0%))}
+[data-frame=aurora]:not(.lite) #wave{display:block;position:absolute;position-anchor:--seek;left:anchor(left);right:anchor(right);top:calc(anchor(center) - 7px);height:14px;pointer-events:none}
+#wave b{display:block;width:var(--fill,0%);height:100%;overflow:hidden}
+#wave b::before{content:"";display:block;height:100%;margin-right:-32px;background:linear-gradient(90deg,var(--accent2),var(--accent));mask:url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="14"><path d="M-8 7q8-9 16 0t16 0 16 0" fill="none" stroke="red" stroke-width="3"/></svg>') repeat-x;scale:1 .3;transition:scale .6s var(--spring)}
+.going #wave b::before{scale:1;animation:roll 1.1s linear infinite}
+@keyframes roll{from{transform:translateX(-32px)}}
+}
+/* A shooting star now and then. */
+[data-frame=aurora] body::before{content:"";position:fixed;z-index:-1;top:12%;left:0;width:190px;height:2px;border-radius:9px;background:linear-gradient(90deg,transparent,#fff);opacity:0;animation:comet 17s 4s linear infinite}
+@keyframes comet{0%{opacity:0;transform:translate(8vw,0) rotate(16deg)}.6%{opacity:.9}5%{opacity:0;transform:translate(88vw,23vw) rotate(16deg)}to{opacity:0;transform:translate(88vw,23vw) rotate(16deg)}}
+#silk{position:fixed;inset:auto 0 0;width:100%;height:50%;z-index:-1;pointer-events:none}
 .lite[data-frame=aurora] .line{filter:none}
 .lite[data-frame=aurora] *,.lite[data-frame=aurora] ::before,.lite[data-frame=aurora] ::after{animation:none!important}
 @media(prefers-reduced-motion:reduce){[data-frame=aurora] *,[data-frame=aurora] ::before,[data-frame=aurora] ::after{animation:none!important}}
