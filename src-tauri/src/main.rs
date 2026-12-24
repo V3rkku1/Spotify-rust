@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod autostart;
 mod eq;
 mod lyrics;
 mod soloist;
@@ -39,7 +40,7 @@ impl Config {
 async fn status(sp: State<'_, Spotify>, p: State<'_, Soloist>, cfg: State<'_, Config>) -> Result<Value, ()> {
     let (client_id, logged_in) = sp.status().await;
     let s = cfg.get();
-    Ok(json!({"version": env!("CARGO_PKG_VERSION"), "client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "eq": p.eq.get(), "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
+    Ok(json!({"version": env!("CARGO_PKG_VERSION"), "client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "autostart": autostart::get("Kaiku"), "eq": p.eq.get(), "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
 }
 
 #[tauri::command]
@@ -101,6 +102,11 @@ async fn player_options(p: State<'_, Soloist>, cfg: State<'_, Config>, normaliza
 }
 
 #[tauri::command]
+fn set_autostart(on: bool) -> Result<(), String> {
+    autostart::set("Kaiku", on).map_err(|e| format!("Can't change it in Windows: {e}"))
+}
+
+#[tauri::command]
 fn set_tray(cfg: State<'_, Config>, on: bool) -> Result<(), String> {
     cfg.change(|s| s.tray = on).map(drop)
 }
@@ -126,7 +132,7 @@ fn set_eq(p: State<'_, Soloist>, cfg: State<'_, Config>, eq: eq::Eq, save: bool)
 /// The window stays hidden until the page is drawn, or it opens as a white box.
 #[tauri::command]
 fn ready_to_show(app: AppHandle) {
-    show(&app);
+    if quiet() { awake(&app, false) } else { show(&app) }
 }
 
 /// Puts a shared theme in the Downloads folder, under a name that isn't taken.
@@ -218,6 +224,11 @@ mod tests {
 }
 
 static SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// Started by Windows and not opened yet: stay in the tray.
+fn quiet() -> bool {
+    !SHOWN.load(Ordering::Relaxed) && std::env::args().any(|a| a == autostart::FLAG)
+}
 
 /// WebView2 isn't told when its window is hidden or minimized. Asleep, the page stops drawing and gives memory back.
 fn awake(app: &AppHandle, on: bool) {
@@ -333,8 +344,10 @@ async fn update_install(app: AppHandle, p: State<'_, Soloist>, cfg: State<'_, Co
 
 fn main() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            show(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|a| a == autostart::FLAG) {
+                show(app);
+            }
         }))
         .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
         .plugin(tauri_plugin_opener::init())
@@ -371,7 +384,7 @@ fn main() {
             let h = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                if let Some(w) = h.get_webview_window("main").filter(|_| !SHOWN.load(Ordering::Relaxed)) {
+                if let Some(w) = h.get_webview_window("main").filter(|_| !SHOWN.load(Ordering::Relaxed) && !quiet()) {
                     let _ = w.show();
                 }
             });
@@ -398,7 +411,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, save_volume, set_eq, eq_levels, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
+            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_autostart, save_volume, set_eq, eq_levels, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")

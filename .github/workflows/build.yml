@@ -46,6 +46,11 @@ jobs:
           for i in $(seq 30); do tasklist | grep -qi '^kaiku.exe' && break; sleep 1; done
           tasklist | grep -i '^kaiku.exe'
           taskkill /F /IM kaiku.exe
+          # As Windows starts it: running, without a window.
+          "$LOCALAPPDATA/Kaiku/kaiku.exe" --hidden &
+          sleep 12
+          powershell -Command 'if ((Get-Process kaiku).MainWindowHandle -ne 0) { throw "A window is open" }'
+          taskkill /F /IM kaiku.exe
       # Into a draft release, not Actions artifacts, whose storage quota is small.
       - if: github.ref_name == 'main'
         name: Put the setup file in a draft release

@@ -54,7 +54,7 @@ function fake() {
       if (cmd == 'player_start' && !location.search.includes('out')) setTimeout(() => { fire('player', { type: 'engine', state: 'running' }); setTimeout(() => fire('player', { type: 'auth_state', logged_in: true, is_active: !!window.active, device_name: 'Kaiku' }), 700) }, 100)
       if (cmd == 'save_volume') localStorage.fakeVolume = a.volume
       if (cmd == 'eq_levels') return [-20, -14, -18, -22, -25, -24, -28, -31, -36, -44]
-      if (cmd == 'status') return { version: '1.2.3', volume: localStorage.fakeVolume && +localStorage.fakeVolume, client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: calls.findLast(c => c[0] == 'set_eq')?.[1].eq ?? { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows' }
+      if (cmd == 'status') return { version: '1.2.3', volume: localStorage.fakeVolume && +localStorage.fakeVolume, client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: calls.findLast(c => c[0] == 'set_eq')?.[1].eq ?? { on: false, gains: Array(10).fill(0) }, eq_ready: true, os: 'windows', autostart: !!calls.findLast(c => c[0] == 'set_autostart')?.[1].on }
       if (cmd == 'lyrics') return a.title === 'Tin Roof' ? { synced: null, plain: 'Plain words' } : { synced: '[00:01.00]Boats go home\n[00:03.00]under paper light\n[00:06.00]\n[01:30.00]we wait for morning\n[01:40.00]by the water', plain: 'x' }
       if (cmd == 'copied_id') return window.clip ?? null
       if (cmd == 'save_theme') return 'C:\\Users\\x\\Downloads\\Kaiku ' + a.name + '.kaikutheme'
@@ -286,9 +286,12 @@ function fake() {
     const q = await open(); await q.waitForSelector('.card'); await go(q, '#/theme/themes', '.looks'); await q.click('.looks >> text=Aurora'); await q.waitForSelector('#sky:not([hidden])')
     await go(q, '#/home', '.lists .card'); await q.hover('.lists .card >> nth=1'); await q.waitForFunction(() => document.querySelectorAll('.lists .pic')[1].style.transform.includes('perspective'))
     await q.click('.lists .card a >> nth=1'); await q.waitForFunction(() => document.querySelector('.hero .pic')?.style.viewTransitionName === 'cover'); await q.waitForFunction(() => document.querySelector('.hero .pic').style.viewTransitionName === '')
+    // The cover travels to full screen and back, also with quick presses.
+    await q.evaluate(() => { for (const k of ['f', 'f']) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) }); await q.waitForSelector('body.zen'); await q.waitForFunction(() => !document.querySelector('#art').style.viewTransitionName)
+    await q.keyboard.press('Escape'); await q.waitForSelector('body:not(.zen)'); await q.waitForFunction(() => { const c = window.calls.findLast(c => c[0] === 'fullscreen'); return c[1] === false })
     // Quick clicks through pages end on the last one.
     await q.evaluate(async () => { for (const x of ['#/library/playlists', '#/queue', '#/dj', '#/album/al1']) { location.hash = x; await new Promise(r => setTimeout(r, 30)) } }); await q.waitForSelector('.hero >> text=Paper Lanterns'); await q.waitForSelector('#page .track')
-    await go(q, '#/theme/motion', '.opt'); await q.check('.opt:has-text("Simple effects") input'); await q.waitForSelector('#sky', { state: 'hidden' }); await q.close()
+    await go(q, '#/theme/motion', '.opt'); await q.check('.opt:has-text("Simple effects") input'); await q.waitForSelector('#sky', { state: 'hidden' }); assert.deepEqual(await q.evaluate(() => document.getAnimations().filter(a => a.animationName).map(a => a.animationName + a.effect.pseudoElement)), []); await q.close()
   })
   await test('layout: rows move sideways, panels sized by dragging, dates in wide windows', async () => {
     const q = await open(); await q.waitForSelector('.repeat .card'); const wide = s => q.$eval(s, e => e.offsetWidth)
@@ -362,6 +365,10 @@ function fake() {
     await p.fill('[aria-label="Preset name"]', 'Mine'); await p.click('text=Save preset'); await p.waitForSelector('#dlg .chip[aria-pressed=true] >> text=Mine')
     await p.click('#dlg >> text=Late night'); await p.waitForSelector('#dlg .chip[aria-pressed=true] >> text=Late night'); assert.equal(await p.inputValue('#bands input >> nth=0'), '-5')
     await p.click('#dlg >> text=Done')
+  })
+  await test('settings: start with Windows', async () => {
+    const q = await open(); await go(q, '#/settings', '[role=tab]'); await q.click('[role=tab] >> text=App'); const box = '.opt:has-text("Start with Windows") input'
+    assert(!await q.isChecked(box)); await q.check(box); assert.deepEqual(await last(q, 'set_autostart'), ['set_autostart', { on: true }]); await go(q, '#/home', '.card'); await go(q, '#/settings', '[role=tab]'); await q.click('[role=tab] >> text=App'); assert(await q.isChecked(box)); await q.close()
   })
   await test('equalizer from settings: one click on, off and preset; own preset can go', async () => {
     const eq = () => last(p, 'set_eq').then(c => c[1].eq)

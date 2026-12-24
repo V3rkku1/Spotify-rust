@@ -49,7 +49,7 @@ export function setFx(p) {
   if (kind !== p.fx || amount !== p.fxcount) { kind = p.fx; amount = p.fxcount; fit() }
   canvas.hidden = !on
   document.documentElement.classList.toggle('moving', on)
-  clearInterval(timer); timer = on ? setInterval(frame, 50) : 0
+  clearInterval(timer); timer = on ? setInterval(() => requestAnimationFrame(frame), 50) : 0
 }
 addEventListener('resize', () => timer && fit())
 

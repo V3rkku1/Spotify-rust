@@ -51,7 +51,7 @@ export function clean(p) {
 
 const READY = {
   Kaiku: {},
-  Aurora: { back: 'aurora', match: true, accent: '#b78bff', accent2: '#ff7ad9', base: '#08070f', ink: '#ffffff', dark: 0, glow: 60, frame: 'aurora', hover: 'tilt', turn: 'fly', round: 110, cards: 175 },
+  Aurora: { back: 'aurora', match: true, accent: '#b78bff', accent2: '#ff7ad9', base: '#08070f', ink: '#ffffff', dark: 0, glow: 60, frame: 'aurora', hover: 'tilt', turn: 'fly', spark: 'stars', round: 110, cards: 175 },
   Graphite: { back: 'plain', base: '#1c1c1e', panel: '#2c2c2e', ink: '#f5f5f7', accent: '#ff375f', accent2: '#64d2ff', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
   Silver: { theme: 'light', back: 'plain', base: '#ffffff', panel: '#f2f2f7', ink: '#1d1d1f', accent: '#d70015', accent2: '#0071e3', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
   Minimal: { back: 'plain', base: '#0c0c0e', panel: '#0c0c0e', ink: '#ededf0', accent: '#f4f4f5', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'news', 'verse', 'stats', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
@@ -143,7 +143,7 @@ async function wear(p, f = {}) {
 }
 export const loadTheme = async () => { await setFiles(await read('files', {})); sound('start') }
 
-addEventListener('click', e => { if (prefs.spark !== 'none' && !prefs.lite && e.clientX) burst(e.clientX, e.clientY, prefs.spark, [prefs.accent, prefs.accent2]) }, true)
+addEventListener('click', e => { if (prefs.spark !== 'none' && !prefs.lite && e.clientX) burst(e.clientX, e.clientY, e.target.closest?.('#like') ? 'hearts' : prefs.spark, [prefs.accent, prefs.accent2]) }, true)
 export function turnPage(page) {
   if (prefs.lite || ['none', 'fly'].includes(prefs.turn) || matchMedia('(prefers-reduced-motion:reduce)').matches) return
   const [frames, duration] = {
@@ -166,19 +166,19 @@ addEventListener('pointermove', e => {
   pic.style.setProperty('--x', x * 100 + '%'); pic.style.setProperty('--y', y * 100 + '%')
 })
 addEventListener('click', e => { flying = e.target.closest?.('.card a, #shelf .item')?.querySelector('.pic') }, true)
-/** Swaps the page. Returns something to wait for if that's animated. */
-export function fly(swap) {
-  const from = flying
-  flying = null
-  if (prefs.turn !== 'fly' || calm() || document.hidden || !document.startViewTransition) return void swap()
+export const morphs = () => prefs.turn === 'fly' && !calm() && !document.hidden && !!document.startViewTransition
+/** Changes the page while the cover `from` travels to where `find` says it is then. Returns something to wait for if that's animated. */
+export function morph(change, from, find) {
+  if (!morphs()) return void change()
   const name = (el, v) => { if (el) el.style.viewTransitionName = v }
   let to
   if (from?.isConnected) name(from, 'cover')
-  const t = document.startViewTransition(() => { name(from, ''); swap(); to = from && $('#page .hero:not(.wide) .pic'); name(to, 'cover') })
+  const t = document.startViewTransition(() => { name(from, ''); change(); to = from && find(); name(to, 'cover') })
   t.ready.catch(() => {}) // skipped, because the next page is already on its way
   t.finished.finally(() => name(to, ''))
   return t.updateCallbackDone
 }
+export function fly(swap) { const from = flying; flying = null; return morph(swap, from, () => $('#page .hero:not(.wide) .pic')) }
 
 // ---- sharing: a theme file is JSON with its files inside
 const asText = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob) })

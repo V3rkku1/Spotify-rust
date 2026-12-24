@@ -1,7 +1,7 @@
 import { $, h, icon, toast, act, api, get, recall, write, forget, invoke, throttle, norm, pic, time, pick, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
 import { tint } from './glass.js'
 import { lyricsPage, lyricsCard } from './lyrics.js'
-import { DEFAULTS, clean, prefs, look, loadTheme, themePage, turnPage, fly, gallery, everyday, slide, list, opt, group, flip, choose } from './theme.js'
+import { DEFAULTS, clean, prefs, look, loadTheme, themePage, turnPage, fly, morph, morphs, gallery, everyday, slide, list, opt, group, flip, choose } from './theme.js'
 import { djPage, djName, mix, find } from './dj.js'
 import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices, played } from './player.js'
 
@@ -298,6 +298,13 @@ async function findNews() {
 }
 
 // ---- pages
+const aboutList = id => `/playlists/${id}?fields=id,uri,name,description,images,owner,public,collaborative,snapshot_id,items.total`
+// Asked for when the mouse goes down, so the page is already on its way at the click.
+addEventListener('pointerdown', e => {
+  const [, kind, id] = e.button ? [] : e.target.closest?.('a[href^="#/"]')?.hash.split('/') ?? []
+  if (id && kind === 'album') { get(`/albums/${id}`); get(`/albums/${id}/tracks?limit=50`) }
+  if (id && kind === 'playlist') { get(aboutList(id)); get(songsOf(id)) }
+})
 const PAGES = {
   async home() {
     const hour = new Date().getHours()
@@ -434,7 +441,7 @@ const PAGES = {
   async playlist(id) {
     const songs = songsOf(id)
     get(songs)
-    const p = await get(`/playlists/${id}?fields=id,uri,name,description,images,owner,public,collaborative,snapshot_id,items.total`)
+    const p = await get(aboutList(id))
     const mine = canEdit(p)
     const count = p.items?.total ?? p.tracks?.total
     const about = h('span')
@@ -715,6 +722,7 @@ PAGES.settings = async to => {
     group('app', 'App',
       h('.opt.who', null, me.images?.length > 0 && pic(me.images, 44), h('span', null, me.display_name ?? 'Signed in', h('small', null, 'Your Spotify account')), button('Sign out', async () => { await invoke('logout'); forget(true); localStorage.removeItem('searches'); names.clear(); hint(); setSignedIn(false); await setup() })),
       s.os !== 'linux' && opt('Keep playing when the window closes', 'Kaiku stays in the tray', flip(s.tray, act(on => invoke('set_tray', { on })))),
+      s.autostart != null && opt('Start with Windows', 'Opens quietly in the tray', flip(s.autostart, act(on => invoke('set_autostart', { on })))),
       opt('Updates', `You have version ${s.version}. Checked at start and every 6 hours`, button('Check now', () => lookForUpdate(true)))),
     group('keys', 'Shortcuts', h('.keys', null, Object.entries(keys).map(([what, key]) => opt(what, null, h('kbd', null, key)))))]
   const tabs = sections.map((x, i) => h('button.chip', { role: 'tab', value: x.id.slice(4), onclick: e => { part = e.currentTarget.value; find.value = ''; find.oninput(); page.scrollTop = 0 } }, icon(['vol', 'brush', 'panel', 'device', 'keys'][i]), x.firstChild.textContent))
@@ -941,8 +949,12 @@ addEventListener('contextmenu', e => { if (!e.target.closest('input, textarea'))
 addEventListener('keydown', e => { if (e.key === 'F5' || (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') e.preventDefault() })
 async function zen(on = !document.body.classList.contains('zen')) {
   if (on === document.body.classList.contains('zen')) return
-  document.body.classList.toggle('zen', on)
-  await win.setFullscreen(on)
+  const turn = () => document.body.classList.toggle('zen', on)
+  if (!morphs()) { turn(); return win.setFullscreen(on) }
+  // A window that changes size cuts the animation short, so the two take turns.
+  if (on) { await win.setFullscreen(true); await new Promise(r => setTimeout(r, 80)) }
+  await morph(turn, $('#art'), () => $('#art'))
+  if (!on) setTimeout(() => win.setFullscreen(false), 600)
 }
 const fold = on => { document.body.classList.toggle('rail', on); $('#fold').ariaLabel = on ? 'Expand library' : 'Shrink library'; localStorage.rail = on ? 1 : '' }
 fold(!!localStorage.rail)
