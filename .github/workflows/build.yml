@@ -46,11 +46,26 @@ jobs:
           for i in $(seq 30); do tasklist | grep -qi '^kaiku.exe' && break; sleep 1; done
           tasklist | grep -i '^kaiku.exe'
           taskkill /F /IM kaiku.exe
-          # As Windows starts it: running, without a window.
-          "$LOCALAPPDATA/Kaiku/kaiku.exe" --hidden &
-          sleep 12
-          powershell -Command 'if ((Get-Process kaiku).MainWindowHandle -ne 0) { throw "A window is open" }'
-          taskkill /F /IM kaiku.exe
+      # As Windows starts it: in the tray. Opening Kaiku again must then show the window.
+      - if: github.ref_name == 'main'
+        name: Start hidden, then open
+        shell: pwsh
+        run: |
+          Add-Type -Namespace Win -Name User -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(IntPtr kind, string title); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);'
+          function Seen {
+            $w = [Win.User]::FindWindowW([IntPtr]::Zero, 'Kaiku')
+            if ($w -eq [IntPtr]::Zero) { throw 'Kaiku has no window' }
+            [Win.User]::IsWindowVisible($w)
+          }
+          $exe = "$env:LOCALAPPDATA\Kaiku\kaiku.exe"
+          Start-Process $exe -ArgumentList '--hidden'
+          Start-Sleep 12
+          if (Seen) { throw 'The window shows on a hidden start' }
+          Start-Process $exe
+          for ($i = 0; $i -lt 15 -and -not (Seen); $i++) { Start-Sleep 1 }
+          if (-not (Seen)) { throw 'The window does not open' }
+          'Hidden first, then open.'
+          Stop-Process -Name kaiku -Force
       # Into a draft release, not Actions artifacts, whose storage quota is small.
       - if: github.ref_name == 'main'
         name: Put the setup file in a draft release
