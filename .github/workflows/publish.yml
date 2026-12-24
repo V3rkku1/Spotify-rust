@@ -1,0 +1,22 @@
+name: Publish
+# Only by hand: Actions, Publish, Run workflow.
+on: workflow_dispatch
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Make the draft the latest release
+        run: |
+          built=$(gh run list --workflow build.yml --branch main --commit "$GITHUB_SHA" --status success --json databaseId -q length)
+          [ "$built" -gt 0 ] || { echo "::error::The build for this version hasn't finished or failed. Try again when it's green."; exit 1; }
+          tag=v$(jq -r .version src-tauri/tauri.conf.json)
+          [ "$(gh release view "$tag" --json isDraft -q .isDraft)" = true ] || { echo "::error::$tag has no draft. Raise the version to release again."; exit 1; }
+          gh release edit "$tag" --draft=false --prerelease=false --latest

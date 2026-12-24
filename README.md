@@ -59,7 +59,7 @@ Soloist has no equalizer and plays straight to Windows. While the equalizer is o
 ## Release and updates
 
 1. For each new version, raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push to `main`.
-2. When the build finishes, open Releases and publish the draft, with “Set as a pre-release” off: pre-releases are never offered as updates. Installed apps offer it within 6 hours, or at next start.
+2. When the build finishes, open Actions, Publish, and press Run workflow. It makes the draft the latest release. Don't publish it as a pre-release: those are never offered as updates. Installed apps offer it within 6 hours, or at next start.
 
 Kaiku asks GitHub for the latest release, downloads its setup file and installs it only if it matches the SHA-256 checksum GitHub lists. That catches damaged or swapped downloads, but updates aren't signed: anyone who can publish releases in this repository can update every installed copy. Protect the account with two-factor login. Updates only work while this repository is public.
 
