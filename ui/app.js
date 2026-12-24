@@ -730,6 +730,7 @@ PAGES.settings = async to => {
       h('.opt.who', null, me.images?.length > 0 && pic(me.images, 44), h('span', null, me.display_name ?? 'Signed in', h('small', null, 'Your Spotify account')), button('Sign out', async () => { await invoke('logout'); forget(true); localStorage.removeItem('searches'); names.clear(); hint(); setSignedIn(false); await setup() })),
       s.os !== 'linux' && opt('Keep playing when the window closes', 'Kaiku stays in the tray', flip(s.tray, act(on => invoke('set_tray', { on })))),
       s.autostart != null && opt('Start with Windows', 'Opens quietly in the tray', flip(s.autostart, act(on => invoke('set_autostart', { on })))),
+      s.stand_in != null && opt('Open Kaiku instead of Spotify', 'Your Spotify shortcuts open Kaiku. Turn it off to get Spotify back', flip(s.stand_in, async on => { try { await invoke('set_stand_in', { on }) } catch (e) { toast(String(e)); route() } })),
       opt('Updates', `You have version ${s.version}. Checked at start and every 6 hours`, button('Check now', () => lookForUpdate(true)))),
     group('keys', 'Shortcuts', h('.keys', null, Object.entries(keys).map(([what, key]) => opt(what, null, h('kbd', null, key)))))]
   const tabs = sections.map((x, i) => h('button.chip', { role: 'tab', value: x.id.slice(4), onclick: e => { part = e.currentTarget.value; find.value = ''; find.oninput(); page.scrollTop = 0 } }, icon(['vol', 'brush', 'panel', 'device', 'keys'][i]), x.firstChild.textContent))

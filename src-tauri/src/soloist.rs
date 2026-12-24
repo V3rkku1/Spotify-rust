@@ -38,12 +38,14 @@ pub struct Settings {
     pub volume: Option<u8>,
     /// Closing the window keeps the music playing in the tray.
     pub tray: bool,
+    /// Spotify's shortcuts open Kaiku.
+    pub stand_in: bool,
     pub eq: crate::eq::Eq,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { soloist: None, fetched: 0, key: false, normalization: "auto".into(), exclusive: false, volume: None, tray: true, eq: Default::default() }
+        Self { soloist: None, fetched: 0, key: false, normalization: "auto".into(), exclusive: false, volume: None, tray: true, stand_in: false, eq: Default::default() }
     }
 }
 

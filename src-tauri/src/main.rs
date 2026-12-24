@@ -4,6 +4,7 @@ mod eq;
 mod lyrics;
 mod soloist;
 mod spotify;
+mod stand_in;
 mod taskbar;
 mod update;
 
@@ -40,7 +41,7 @@ impl Config {
 async fn status(sp: State<'_, Spotify>, p: State<'_, Soloist>, cfg: State<'_, Config>) -> Result<Value, ()> {
     let (client_id, logged_in) = sp.status().await;
     let s = cfg.get();
-    Ok(json!({"version": env!("CARGO_PKG_VERSION"), "client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "autostart": autostart::get("Kaiku"), "eq": p.eq.get(), "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
+    Ok(json!({"version": env!("CARGO_PKG_VERSION"), "client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "autostart": autostart::get("Kaiku"), "stand_in": cfg!(windows).then_some(s.stand_in), "eq": p.eq.get(), "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
 }
 
 #[tauri::command]
@@ -109,6 +110,12 @@ fn set_autostart(on: bool) -> Result<(), String> {
 #[tauri::command]
 fn set_tray(cfg: State<'_, Config>, on: bool) -> Result<(), String> {
     cfg.change(|s| s.tray = on).map(drop)
+}
+
+#[tauri::command]
+fn set_stand_in(cfg: State<'_, Config>, on: bool) -> Result<(), String> {
+    stand_in::set(on)?;
+    cfg.change(|s| s.stand_in = on).map(drop)
 }
 
 /// Only remembers it for the next start; Soloist is told by a command.
@@ -343,6 +350,10 @@ async fn update_install(app: AppHandle, p: State<'_, Soloist>, cfg: State<'_, Co
 }
 
 fn main() {
+    if std::env::args().any(|a| a == stand_in::FLAG) {
+        let _ = stand_in::set(false);
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !args.iter().any(|a| a == autostart::FLAG) {
@@ -367,6 +378,10 @@ fn main() {
             let now = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
             let cfg = Config { file, now: Mutex::new(now) };
             let eq = cfg.get().eq;
+            // Again at every start, because Spotify's updates can make its shortcuts anew.
+            if cfg.get().stand_in {
+                let _ = stand_in::set(true);
+            }
             app.manage(cfg);
             #[cfg(not(target_os = "linux"))]
             tray(app)?;
@@ -411,7 +426,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_autostart, save_volume, set_eq, eq_levels, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
+            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_autostart, set_stand_in, save_volume, set_eq, eq_levels, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")

@@ -66,6 +66,27 @@ jobs:
           if (-not (Seen)) { throw 'The window does not open' }
           'Hidden first, then open.'
           Stop-Process -Name kaiku -Force
+      # A Spotify shortcut opens Kaiku while that's on, and Spotify again once Kaiku is uninstalled.
+      - if: github.ref_name == 'main'
+        name: Stand in for Spotify, then uninstall
+        shell: pwsh
+        run: |
+          $lnk = "$([Environment]::GetFolderPath('Desktop'))\Spotify.lnk"
+          $spotify = "$env:RUNNER_TEMP\Spotify.exe"
+          New-Item $spotify -Force | Out-Null
+          $shell = New-Object -ComObject WScript.Shell
+          $s = $shell.CreateShortcut($lnk); $s.TargetPath = $spotify; $s.Save()
+          function Opens($name) {
+            for ($i = 0; $i -lt 30; $i++) { if ((Split-Path $shell.CreateShortcut($lnk).TargetPath -Leaf) -eq $name) { return }; Start-Sleep 1 }
+            throw "The shortcut opens $($shell.CreateShortcut($lnk).TargetPath), not $name"
+          }
+          '{"stand_in":true}' | Set-Content "$env:LOCALAPPDATA\app.kaiku.player\settings.json" -Encoding ascii
+          $kaiku = "$env:LOCALAPPDATA\Kaiku"
+          Start-Process "$kaiku\kaiku.exe" -ArgumentList '--hidden'
+          Opens 'kaiku.exe'
+          Stop-Process -Name kaiku -Force
+          Start-Process "$kaiku\uninstall.exe" -ArgumentList '/S' -Wait
+          Opens 'Spotify.exe'
       # Into a draft release, not Actions artifacts, whose storage quota is small.
       - if: github.ref_name == 'main'
         name: Put the setup file in a draft release
