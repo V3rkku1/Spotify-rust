@@ -3,7 +3,7 @@ import './glass.js'
 import { lyricsPage } from './lyrics.js'
 import { look, loadTheme, themePage, turnPage, gallery, opt, group, flip, choose } from './theme.js'
 import { djPage, djName } from './dj.js'
-import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, rememberVolume, expired, setSignedIn, loadQueue } from './player.js'
+import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices } from './player.js'
 
 let me = {}
 const page = $('#page')
@@ -403,6 +403,24 @@ addEventListener('focus', act(async () => {
   if (id && id !== tried) { tried = input.value = id; input.form.requestSubmit() }
 }))
 let step = 0, anew = false
+/** Opens the Spotify app and starts a song there: Kaiku often shows up in its device list only while music plays. */
+async function openSpotify() {
+  const byHand = 'Play any song in Spotify, then click its devices icon and pick Kaiku.'
+  await invoke('open_spotify', { url: 'spotify:' })
+  for (let i = 0; i < 15 && $('#dlg').open && step === 3; i++) {
+    const app = (await devices()).find(d => d.type === 'Computer' && !d.is_restricted)
+    if (app) {
+      if (!(await api('GET', '/me/player'))?.is_playing) {
+        const song = (await get('/me/player/recently-played?limit=50', 2)).items[0]?.track.uri
+        if (!song) return byHand
+        await api('PUT', `/me/player/play?device_id=${app.id}`, { uris: [song] })
+      }
+      return 'A song is playing. In Spotify, click the devices icon at the bottom right and pick Kaiku.'
+    }
+    await new Promise(r => setTimeout(r, 2000))
+  }
+  return byHand
+}
 const setupStep = s => !s.logged_in ? 1 : engine.paired ? 4 : engine.state === 'running' ? 3 : 2
 async function setup() {
   const s = await invoke('status')
@@ -438,8 +456,9 @@ async function setup() {
       const help = h('details', null, h('summary', null, 'Kaiku isn’t in the list'), h('ul', null, h('li', null, 'Keep a song playing in Spotify while you look. Kaiku often shows up only then.'), h('li', null, 'Try the Spotify app on this computer first. Phones may not list it until it’s been picked once.'), h('li', null, 'Turn off any VPN, and don’t use guest Wi-Fi.'), h('li', null, 'If Windows asks about network access for Soloist, allow it.')))
       setTimeout(() => { help.open = true }, 40e3)
       return ['Pick Kaiku in Spotify', h('p', null, 'Only needed once. This page moves on by itself.'),
-        h('ol', null, h('li', null, 'Open the Spotify app on this computer, or on a phone on the same Wi-Fi.'), h('li', null, 'Play any song.'), h('li', null, 'Click the devices icon and pick ', h('b', null, 'Kaiku'), '.')),
-        h('p.say.wait', { role: 'status' }, 'Waiting for Spotify…'), help, h('.bar', null, later)]
+        h('ol', null, h('li', null, 'Press the button. Kaiku opens the Spotify app and starts a song.'), h('li', null, 'In Spotify, click the devices icon and pick ', h('b', null, 'Kaiku'), '.')),
+        h('p.dim', null, 'No Spotify app here? Play a song on a phone on the same Wi-Fi and pick Kaiku there.'),
+        (say.classList.add('wait'), say), help, h('.bar', null, h('button.solid', { onclick: work('Opening Spotify…', openSpotify) }, 'Open Spotify'), later)]
     },
     4: () => { localStorage.setup = 'done'; return ['You’re ready', h('p', null, 'Music now plays on this computer. Pick a look; you can change everything later.'), gallery(), h('.bar', null, h('button.solid', { onclick: () => $('#dlg').close() }, 'Start listening'),)] },
   }[step]()

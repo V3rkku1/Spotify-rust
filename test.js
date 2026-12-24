@@ -19,7 +19,7 @@ function fake() {
     if (at == '/me/library') { saved[method == 'PUT' ? 'add' : 'delete'](u.searchParams.get('uris')); return null }
     if (at == '/me/player') return null
     if (at == "/me/player/play" && window.refuse) { window.refuse = 0; throw { status: 404, message: "Device not found" } }
-    if (at == '/me/player/devices') return { devices: [{ id: 'dev1', name: 'Kaiku' }] }
+    if (at == '/me/player/devices') return { devices: [{ id: 'dev1', name: 'Kaiku' }, ...window.app ? [{ id: 'pc', name: 'DESKTOP', type: 'Computer' }] : []] }
     if (at == '/me/player/recently-played') return { items: range(12, i => ({ track: track(i), played_at: '2026-12-20T18:00:00Z', context: [0, 1, 2, 4].includes(i) ? { type: 'playlist', uri: 'spotify:playlist:' + ['p1', 'p1', 'p8', , 'hidden'][i] } : null })) }
     if (at.startsWith('/me/top/artists')) return { items: A }
     if (at.startsWith('/me/top/tracks')) return { items: range(20, track) }
@@ -382,6 +382,8 @@ function fake() {
     await player({ type: 'engine', state: 'starting' }); await player({ type: 'engine', state: 'stopped', message: 'Soloist quit (code 3). Bad key' }); await q.waitForSelector('#dlg >> text=Bad key')
     await player({ type: 'engine', state: 'running' })
     await q.waitForSelector('text=Pick Kaiku in Spotify'); await shot(q, 'setup3')
+    await q.evaluate(() => { window.app = 1 }); await q.click('text="Open Spotify"'); await q.waitForSelector('#dlg >> text=A song is playing'); assert.equal((await last(q, 'open_spotify'))[1].url, 'spotify:')
+    assert.deepEqual((await last(q, '/me/player/play?'))[1], { method: 'PUT', path: '/me/player/play?device_id=pc', body: { uris: ['spotify:track:t0'] }, jpeg: null })
     await player({ type: 'auth_state', logged_in: true, is_active: false, device_name: 'Kaiku' })
     await q.click('text=Start listening'); await q.waitForSelector('.card'); assert.equal(await q.evaluate(() => localStorage.setup), 'done')
   })

@@ -26,7 +26,7 @@ Kaiku walks you through it on first start, with buttons that open the right page
 
 1. Create a free app ID on Spotify's developer site, paste it and sign in.
 2. Paste your player key. Kaiku then downloads [Soloist](https://developer.spotify.com/personal/documentation/soloist), Spotify's official background player, straight from Spotify.
-3. Play a song in the Spotify app on the same network and pick Kaiku in its device list, once.
+3. Press Open Spotify and pick Kaiku in its device list, once. Kaiku starts the song that makes it show up. A phone on the same Wi-Fi works too.
 
 Steps 2 and 3 are only for sound on this computer. Skip them to control other devices.
 

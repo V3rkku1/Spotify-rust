@@ -279,7 +279,8 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
 
 #[tauri::command]
 fn open_spotify(app: AppHandle, url: String) -> Result<(), String> {
-    if !["https://open.spotify.com/", "https://developer.spotify.com/"].iter().any(|h| url.starts_with(h)) {
+    // "spotify:" alone opens the Spotify app.
+    if url != "spotify:" && !["https://open.spotify.com/", "https://developer.spotify.com/"].iter().any(|h| url.starts_with(h)) {
         return Err("That link isn't allowed.".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
