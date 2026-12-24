@@ -6,10 +6,10 @@ import { EVENTS, setSounds, ownSounds, sound } from './sound.js'
 
 /** What can be hidden: [name, what CSS to hide]. Settings always stays reachable. */
 const PARTS = {
-  Sidebar: { dj: ['DJ', '#places .to-orb,nav>a[href="#/dj"]'], stats: ['Your stats', '#places .to-stats,nav>a[href^="#/stats"]'], liked: ['Liked songs', '#places .to-heart,#shelf .liked'], maker: ['Theme maker', '#places .to-brush'], kinds: ['Library filters', '#kinds'], side: ['Whole sidebar', '#side'] },
+  Sidebar: { dj: ['DJ', '#places .to-orb,nav>a[href="#/dj"]'], news: ['What’s new', '#places .to-bell,nav>a[href="#/new"]'], stats: ['Your stats', '#places .to-stats,nav>a[href^="#/stats"]'], liked: ['Liked songs', '#places .to-heart,#shelf .liked'], maker: ['Theme maker', '#places .to-brush'], kinds: ['Library filters', '#kinds'], side: ['Whole sidebar', '#side'] },
   'Top bar': { logo: ['Name and logo', '#brand'], arrows: ['Back and forward', '#back,#fwd'], eq: ['Equalizer', '#equalizer'], brush: ['Theme maker', '#customize'] },
   Player: { heart: ['Save', '#like'], order: ['Shuffle and repeat', '#shuffle,#repeat'], times: ['Song times', '#pos,#dur'], device: ['Devices', '#device'], lyrics: ['Lyrics', '#words'], sleep: ['Sleep timer', '#sleep'], vol: ['Volume', '#mute,#vol'], view: ['Now playing button', '#view'], mini: ['Mini player', '#mini'] },
-  'Now playing panel': { quality: ['Sound quality', '#quality'], names: ['Title under the cover', '#panel:not(.zen *) #big'], next: ['Up next', '#upnext'] },
+  'Now playing panel': { quality: ['Sound quality', '#quality'], names: ['Title under the cover', '#panel:not(.zen *) #big'], verse: ['Lyrics', '#verse'], next: ['Up next', '#upnext'] },
   Home: { hello: ['Greeting', '#page h1.hello'], recent: ['Jump back in', '#page .recent'], lists: ['Your playlists', '#page .lists'], repeat: ['On repeat this month', '#page .repeat'], artists: ['Your artists', '#page .artists'], fresh: ['New albums', '#page .fresh'] },
 }
 const PART = Object.assign({}, ...Object.values(PARTS))
@@ -50,8 +50,8 @@ export function clean(p) {
 
 const READY = {
   Kaiku: {},
-  Minimal: { back: 'plain', base: '#0c0c0e', panel: '#0c0c0e', ink: '#ededf0', accent: '#f4f4f5', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'stats', 'maker', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
-  'Minimal light': { theme: 'light', back: 'plain', base: '#fbfbfa', panel: '#fbfbfa', ink: '#18181b', accent: '#18181b', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'stats', 'maker', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
+  Minimal: { back: 'plain', base: '#0c0c0e', panel: '#0c0c0e', ink: '#ededf0', accent: '#f4f4f5', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'news', 'verse', 'stats', 'maker', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
+  'Minimal light': { theme: 'light', back: 'plain', base: '#fbfbfa', panel: '#fbfbfa', ink: '#18181b', accent: '#18181b', accent2: '#8b8b93', dark: 0, solid: 100, blur: 0, frame: 'bare', round: 70, dock: 'bar', sidewidth: 220, cards: 170, hide: ['dj', 'news', 'verse', 'stats', 'maker', 'kinds', 'logo', 'eq', 'sleep', 'mini', 'quality', 'artists', 'fresh'] },
   Glow: { back: 'glow', layout: 'top' }, Black: { back: 'plain', dark: 100, glow: 0 }, Midnight: { back: 'glow', dark: 82, glow: 22, accent: '#8ea2ff' }, Paper: { theme: 'light', back: 'glow', accent: '#d9542f', glow: 25 },
   Cyberpunk: { accent: '#fcee0a', accent2: '#00f0ff', base: '#12061f', panel: '#0b0614', ink: '#eafcff', dark: 45, back: 'cover', backblur: 25, shade: 78, frame: 'neon', round: 0, solid: 82, font: 'tech', caps: true, fx: 'grid', scan: true, hover: 'glitch', turn: 'glitch', spark: 'stars', sounds: 'neon' },
   'Idol stage': { accent: '#39c5bb', accent2: '#ff5fa8', base: '#0f2f38', ink: '#f2fffd', dark: 25, back: 'cover', backblur: 70, shade: 50, frame: 'glass', round: 140, font: 'round', fx: 'notes', fxcount: 26, hover: 'bounce', turn: 'zoom', spark: 'hearts', sticker: 'hop', sounds: 'idol' },

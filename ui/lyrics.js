@@ -87,3 +87,24 @@ export function lyricsPage() {
   show()
   return [box]
 }
+
+/** The line being sung and the next two. Nothing is looked up while the card can't be seen. */
+export function lyricsCard(box) {
+  let track, lines = [], active
+  setInterval(async () => {
+    if (document.hidden || !box.checkVisibility()) return
+    const t = S.item
+    if (t?.uri !== track) {
+      track = t?.uri; lines = []; active = null; box.replaceChildren()
+      if (!track?.startsWith('spotify:track:')) return
+      await new Promise(r => setTimeout(r, 1000)) // skipping through songs shouldn't look each one up
+      if (S.item?.uri !== t.uri) return
+      const r = await load(t).catch(() => null)
+      if (track === t.uri && r?.synced) lines = parse(r.synced)
+    }
+    const at = lines.findLastIndex(l => l.at <= position() + 150)
+    if (!lines.length || at === active) return
+    active = at
+    box.replaceChildren(h('a', { href: '#/lyrics', title: 'Lyrics' }, [0, 1, 2].map(i => h('p', null, at + i < 0 ? '♪' : lines[at + i] ? lines[at + i].text || '♪' : ''))))
+  }, 250)
+}

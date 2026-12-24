@@ -133,7 +133,7 @@ function keepPlayed() {
   const uri = S.context
   if (!signedIn || !S.playing || !PLACES.test(uri)) return
   const old = played(), { name, images } = source?.uri === uri && source.decorations?.identity ? norm(source) : old.find(p => p.uri === uri) ?? {}
-  try { localStorage.played = JSON.stringify([{ uri, name, images, at: Date.now() }, ...old.filter(p => p.uri !== uri)].slice(0, 6)) } catch {}
+  try { localStorage.played = JSON.stringify([{ uri, name, images, at: Date.now() }, ...old.filter(p => p.uri !== uri)].slice(0, 30)) } catch {}
   if (old[0]?.uri !== uri) dispatchEvent(new Event('fresh'))
 }
 /** Remembers the song and place, so Play goes on from there after a restart. */
@@ -191,9 +191,10 @@ export async function play({ context, offset, uris, shuffle, from }) {
   await start({ ...context ? { context_uri: context, ...offset && { offset } } : { uris: uris.slice(0, 100) }, ...from && { position_ms: Math.round(from) } })
   soon()
 }
-export async function queueAdd(uri) {
-  await api('POST', `/me/player/queue?uri=${encodeURIComponent(uri)}${await target('&')}`)
-  toast('Added to queue')
+export async function queueAdd(...uris) {
+  if (uris.length > 50) throw new Error('Pick 50 songs or fewer. Spotify takes them one at a time.')
+  for (const uri of uris) await api('POST', `/me/player/queue?uri=${encodeURIComponent(uri)}${await target('&')}`)
+  toast(uris.length > 1 ? `Added ${uris.length} songs to queue` : 'Added to queue')
   setTimeout(() => loadQueue().then(changed, () => {}), 600)
 }
 /** Show a change at once; take it back if Spotify refuses. */
@@ -318,7 +319,7 @@ export function draw() {
   const q = S.quality
   $('#quality').textContent = S.local && q && q.tier !== 'unknown' ? { low: 'Low', normal: 'Normal', high: 'High', very_high: 'Very high', lossless: `Lossless${q.source_bit_depth ? ` ${q.source_bit_depth}-bit` : ''}` }[q.tier] ?? '' : ''
   put('#play', S.playing ? 'pause' : 'play', true); $('#play').ariaLabel = S.playing ? 'Pause' : 'Play'
-  once('taskbar', !!S.playing, () => invoke('taskbar_playing', { on: !!S.playing }).catch(() => {}))
+  once('taskbar', !!S.playing, () => (document.body.classList.toggle('going', !!S.playing), invoke('taskbar_playing', { on: !!S.playing }).catch(() => {})))
   put('#shuffle', 'shuffle', false, S.shuffle); $('#shuffle').ariaPressed = S.shuffle
   put('#repeat', S.repeat === 'track' ? 'one' : 'repeat', false, S.repeat !== 'off'); $('#repeat').ariaLabel = `Repeat: ${S.repeat}`
   put('#like', 'heart', S.liked, S.liked); $('#like').ariaPressed = S.liked

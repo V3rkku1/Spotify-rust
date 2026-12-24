@@ -12,8 +12,8 @@
   <span id="brand" data-tauri-drag-region><img src="icon.svg" alt="" width="26" height="26"><b>Kaiku</b></span>
   <button id="back" aria-label="Back"></button><button id="fwd" aria-label="Forward"></button>
   <span class="gap" data-tauri-drag-region></span>
-  <a href="#/home">Home</a><a href="#/dj">DJ</a>
-  <input id="q" class="glass" type="search" placeholder="Search, or paste a Spotify link" aria-label="Search">
+  <a href="#/home">Home</a><a href="#/dj">DJ</a><a href="#/new">New</a>
+  <input id="q" class="glass" type="search" placeholder="Search, or paste a Spotify link" aria-label="Search" list="hints" autocomplete="off"><datalist id="hints"></datalist>
   <a href="#/stats/short_term">Your stats</a>
   <span class="gap" data-tauri-drag-region></span>
   <button id="update" class="solid" hidden></button>
@@ -22,7 +22,7 @@
 </nav>
 <aside id="side" class="glass" aria-label="Library">
   <div id="places"></div>
-  <header><button id="fold" aria-label="Shrink library"></button><a href="#/library/playlists">Your library</a><button id="add" aria-label="New playlist"></button></header>
+  <header><button id="fold" aria-label="Shrink library"></button><a href="#/library/playlists">Your library</a><button id="sort" aria-label="Sort the library"></button><button id="add" aria-label="New playlist"></button></header>
   <div id="kinds"></div>
   <div id="shelf"></div>
 </aside>
@@ -31,6 +31,7 @@
   <header><b>Now playing</b><span id="quality"></span><button id="zen" aria-label="Full screen"></button><button id="hide" aria-label="Hide panel"></button></header>
   <div id="art"></div>
   <div id="big"></div>
+  <div id="verse"></div>
   <section id="upnext"><h2>Up next <a href="#/queue">See all</a></h2><div></div></section>
 </aside>
 <footer id="dock" class="glass" aria-label="Player">

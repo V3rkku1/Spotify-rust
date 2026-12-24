@@ -8,9 +8,12 @@ A Windows music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 
 - **Play** on this computer (up to lossless) or on any Spotify Connect device; switch devices, queue, shuffle, repeat, seek, volume, volume levelling, exclusive output
 - **Library**: playlists, liked songs, albums, artists, podcasts, saved episodes, audiobooks
-- **Playlists**: create, edit, cover image, reorder by dragging, add, remove, delete, filter
-- **Search** every type, browse by genre, or paste a Spotify link
-- **Lyrics** that follow the music and light up word by word, also in full screen. Click a line to jump there
+- **Playlists**: create, edit, cover image, reorder by dragging, add, remove, delete, filter, sort. Smart shuffle mixes in songs that fit, and Kaiku asks before adding a song twice
+- **Select several songs** with Ctrl, Shift or Ctrl + A, then play, queue, add, save or remove them together
+- **What's new**: the last 3 months of releases by the artists you follow, checked twice a day at most (the first 150 artists)
+- **Sidebar**: right-click to pin, sort by recently played or A to Z
+- **Search** every type, with recent searches and suggestions, browse by genre, or paste a Spotify link
+- **Lyrics** that follow the music and light up word by word, also in full screen, and the current lines in the now playing panel. Click a line to jump there
 - **DJ**: sets from your favorites, throwbacks, liked songs and new releases, a voice between them, and requests like "90s rock", an artist, a song or a playlist. It follows simple rules, not an AI model
 - **Stats**: top artists and tracks for 4 weeks, 6 months or a year, saved as a playlist in one click; recent plays
 - **Theme maker**: ready-made themes (Cyberpunk, Idol stage, Old school, Terminal and more) and tools to make your own: colors, the song cover or your own picture or video behind the app, panels, fonts, moving backgrounds, click effects, a sticker, a mouse pointer, interface sounds and CSS. Let the colors follow the song, undo any change, and hide any part you don't use. Share a theme as one file. Ctrl + Shift + R brings the standard look back
@@ -65,6 +68,6 @@ Kaiku asks GitHub for the latest release, downloads its setup file and installs 
 
 ## Notes
 
-Opening lyrics sends the song's title, artist, album and length to [LRCLIB](https://lrclib.net), a free community database. Lines are timed there; the timing of single words is estimated.
+Lyrics come from [LRCLIB](https://lrclib.net), a free community database. Kaiku sends it the song's title, artist, album and length when you open lyrics, and for each song played while the now playing panel is shown. To stop the second, hide Lyrics under Theme maker, Layout. Lines are timed there; the timing of single words is estimated.
 
 The login token is stored in a file only your user account can read, not in the system keychain. Soloist's local control port has no password, so other programs on the computer could control playback.

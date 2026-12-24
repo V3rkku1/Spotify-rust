@@ -9,12 +9,12 @@ export const dj = { on: false, line: '', set: [], title: '', others: [] }
 const played = new Set()
 let order = [], busy = false, seen = false, last = false, run = 0, voices = [], name = ''
 const any = a => a[Math.floor(Math.random() * a.length)]
-const mix = a => a.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1])
+export const mix = a => a.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1])
 const changed = () => dispatchEvent(new Event('dj'))
 export const djName = n => { name = n ?? '' }
 
 const top = (what, range) => get(`/me/top/${what}?limit=50&time_range=${range}`, 60).then(r => r.items)
-const find = (q, offset = 0) => get(`/search?q=${encodeURIComponent(q)}&type=track&limit=10&offset=${offset}`, 60).then(r => r.tracks.items.filter(Boolean))
+export const find = (q, offset = 0) => get(`/search?q=${encodeURIComponent(q)}&type=track&limit=10&offset=${offset}`, 60).then(r => r.tracks.items.filter(Boolean))
 const by = t => t.artists[0]?.name ?? 'someone new'
 
 /** Each returns a set and what to say about it. */

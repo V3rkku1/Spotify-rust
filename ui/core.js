@@ -19,6 +19,7 @@ export function h(tag, props, ...kids) {
 }
 
 const PATHS = {
+  smart: 'M3 7h3c5 0 7 10 12 10h3M3 17h3c2 0 3.500-2 5-4.500M18 14l3 3-3 3M17 3l1.200 2.800L21 7l-2.800 1.200L17 11l-1.200-2.800L13 7l2.800-1.200z', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4', sort: 'M4 7h16M4 12h10M4 17h5', pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
   play: 'M8 5v14l11-7z', pause: 'M7 5h3v14H7zM14 5h3v14h-3z', next: 'M5 5l10 7-10 7zM19 5v14', prev: 'M19 5L9 12l10 7zM5 5v14',
   shuffle: 'M3 7h3c5 0 7 10 12 10h3M3 17h3c2 0 3.500-2 5-4.500M14 9c1-1.300 2.300-2 4-2h3M18 4l3 3-3 3M18 14l3 3-3 3',
   repeat: 'M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3', one: 'M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3M11 10.500l1.500-1v5',
@@ -100,7 +101,7 @@ export async function write(method, path, body, jpeg) {
   const r = await api(method, path, body, jpeg), song = /uris=spotify%3A(track|episode)/.test(path)
   // Saving a song changes nothing on other pages, so they stay cached and the sidebar isn't reloaded.
   if (song) for (const k of cache.keys()) { if (/^\/me\/(library|tracks|episodes)/.test(k)) cache.delete(k) } else forget()
-  if (path.startsWith('/me/library?uris=')) dispatchEvent(new CustomEvent('saved', { detail: { uri: decodeURIComponent(path.slice(17)), on: method === 'PUT' } }))
+  if (path.startsWith('/me/library?uris=')) for (const uri of decodeURIComponent(path.slice(17)).split(',')) dispatchEvent(new CustomEvent('saved', { detail: { uri, on: method === 'PUT' } }))
   if (!path.includes('/items') && !song) dispatchEvent(new Event('library'))
   return r
 }

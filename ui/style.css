@@ -466,3 +466,53 @@ dialog .looks{max-height:250px;overflow:auto}
 #bands.idle{opacity:.45}
 dialog form.bar{margin:0;flex:1}
 dialog form.bar input{flex:1;width:auto;min-width:120px}
+
+/* ---- page headers. Only one is tall at a time, and the bar's height never changes, so nothing jumps. */
+#page{isolation:isolate}
+.hero{position:relative}
+.hero :is(.kind,p){color:color-mix(in srgb,var(--text),transparent 15%)}
+.hero::before{content:"";position:absolute;inset:-8px -10px -120px;z-index:-1;border-radius:calc(26px*var(--round,1)) calc(26px*var(--round,1)) 0 0;background:linear-gradient(light-dark(color-mix(in srgb,var(--tint,transparent),transparent 60%),color-mix(in srgb,var(--tint,transparent),transparent 25%)),transparent)}
+.wide{min-height:250px;padding:18px;border-radius:calc(22px*var(--round,1));overflow:hidden;color:#fff}
+.wide::before{display:none}
+.wide .pic{position:absolute;inset:0;width:auto;height:auto;border-radius:0}
+.wide .pic img{object-fit:cover;object-position:50% 25%}
+.wide .pic::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 25%,#000c)}
+.wide>div:last-child{position:relative}
+.wide h1{font-size:44px}
+.wide :is(p,.kind){color:#fffc}
+.stick{position:sticky;top:-8px;z-index:1;flex-wrap:nowrap;height:52px;margin:4px 0;container-type:scroll-state}
+.stick>b{display:none;flex:0 1 auto;font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 8px}
+.stick>*{flex-shrink:0}
+.stick>:is(select,input){flex-shrink:1;min-width:60px;width:130px}
+.stick>input{width:170px}
+.stick::before{content:"";position:absolute;inset:0 -10px;z-index:-1;border-radius:0 0 calc(18px*var(--round,1)) calc(18px*var(--round,1))}
+@container scroll-state(stuck:top){.stick>b{display:block}.stick>.quiet{display:none}.stick::before{background:var(--bg);box-shadow:0 1px 0 var(--line)}}
+/* ---- the playing song's bars, moved by the compositor so nothing is redrawn */
+.track.playing .num>span,.track:hover .bars,.num:focus-visible .bars{display:none}
+.bars{display:flex;gap:2px;height:14px;align-items:flex-end}
+.bars i{width:3px;height:100%;border-radius:2px;background:var(--accent);transform-origin:bottom;transform:scaleY(.3)}
+.going .bars i{animation:bars .9s steps(6) infinite alternate}
+.bars i:nth-child(2){animation-duration:.6s!important}
+.bars i:nth-child(3){animation-duration:.75s!important}
+@keyframes bars{to{transform:scaleY(1)}}
+.lite .bars i{animation:none!important}
+@media(prefers-reduced-motion:reduce){.bars i{animation:none!important}}
+/* ---- selected songs */
+.track.picked{background:color-mix(in srgb,var(--accent),transparent 72%);border-radius:calc(6px*var(--round,1))}
+.picks{position:sticky;bottom:0;z-index:1;width:max-content;margin:12px auto 0;display:flex;align-items:center;gap:4px;padding:6px 8px 6px 18px;border-radius:calc(99px*var(--round,1));background:color-mix(in srgb,var(--bg),var(--text) 10%);border:1px solid var(--line);box-shadow:0 10px 30px -8px #0009}
+.picks b{margin-right:8px}
+/* ---- lyrics in the now playing panel, pins, search */
+#verse a{display:block;margin:0 0 10px;padding:10px 12px;border-radius:calc(14px*var(--round,1));background:var(--raise);text-decoration:none}
+#verse p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:1.45em;color:var(--dim)}
+#verse p:first-child{color:var(--text);font-weight:680;font-size:15px}
+.words #verse,.zen #verse{display:none}
+@media(max-width:760px){#verse{display:none}}
+.item p svg{width:12px;height:12px;margin:0 4px -2px 0;color:var(--accent)}
+.rail #sort{display:none}
+#q::-webkit-calendar-picker-indicator{display:none!important}
+[data-frame=bevel] .picks{background:var(--deep);box-shadow:var(--up)}
+@container scroll-state(stuck:top){[data-frame=bevel] .stick::before{background:#fff}}
+[data-frame=bevel] .stick{top:-14px}
+#side header a{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#side header button{flex:none;padding:7px 5px}
+@media(max-width:1000px){:not([data-layout=side])>body nav .gap{min-width:50px}nav>a[href="#/new"],nav>a[href^="#/stats"],#brand b{display:none}}

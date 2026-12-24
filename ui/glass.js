@@ -1,28 +1,33 @@
 // The "liquid" parts: colour glow from the cover, and edge refraction under the player dock.
 import { $ } from './core.js'
 
-/** Tints the background with the cover's strongest colour. Falls back to the accent. */
-export function ambient(src, big = src) {
-  cover = big; backdrop({})
-  const root = document.documentElement.style
-  const reset = () => ['--glow', '--glow2', '--glow3'].forEach(v => root.removeProperty(v))
-  if (!src) return reset()
+/** The picture's strongest colour, as a function of (turn, lightness). */
+export const tint = src => new Promise((done, fail) => {
   const img = new Image()
   img.crossOrigin = 'anonymous'
-  img.onerror = reset
+  img.onerror = fail
   img.onload = () => {
     const c = document.createElement('canvas'), n = c.width = c.height = 16, g = c.getContext('2d', { willReadFrequently: true })
     g.drawImage(img, 0, 0, n, n)
     let d
-    try { d = g.getImageData(0, 0, n, n).data } catch { return reset() }
+    try { d = g.getImageData(0, 0, n, n).data } catch (e) { return fail(e) }
     // Average hue as a vector, weighted by how colourful each pixel is.
     let x = 0, y = 0
     for (let i = 0; i < d.length; i += 4) { x += d[i] - (d[i + 1] + d[i + 2]) / 2; y += (d[i + 1] - d[i + 2]) * Math.sqrt(3) / 2 }
     const hue = Math.atan2(y, x) * 180 / Math.PI, strength = Math.min(1, Math.hypot(x, y) / (n * n * 40))
-    const color = (turn, l) => `hsl(${hue + turn} ${Math.round(15 + strength * 50)}% ${l}%)`
-    root.setProperty('--glow', color(0, 46)); root.setProperty('--glow2', color(48, 40)); root.setProperty('--glow3', color(-55, 38))
+    done((turn, l) => `hsl(${hue + turn} ${Math.round(15 + strength * 50)}% ${l}%)`)
   }
   img.src = src
+})
+
+let glowing
+/** Tints the background with the cover's colour. Falls back to the accent. */
+export async function ambient(src, big = src) {
+  cover = big; backdrop({})
+  glowing = src
+  const color = src && await tint(src).catch(() => null), root = document.documentElement.style
+  if (glowing !== src) return
+  ;[['--glow', 0, 46], ['--glow2', 48, 40], ['--glow3', -55, 38]].forEach(([v, turn, l]) => color ? root.setProperty(v, color(turn, l)) : root.removeProperty(v))
 }
 
 let cover, wanted = {}, drawn

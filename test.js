@@ -26,10 +26,12 @@ function fake() {
     if (at == '/me/playlists') return method == 'POST' ? list(7) : paged(u, 4, 50, list)
     if (at == '/me/tracks') return paged(u, 120, 50, i => ({ track: track(i) }))
     if (at == '/me/albums') return paged(u, 9, 50, i => ({ album: album(i) }))
+    if (at == '/me/following') return { artists: { items: A, next: null } }
+    if (at == '/search' && / year:20\d\d/.test(u.searchParams.get('q')) && u.searchParams.get('type') == 'album') return { albums: { items: [2, 20, 60, 200].map((d, i) => ({ ...album(i), id: 'n' + i, uri: 'spotify:album:n' + i, artists: [A[0]], release_date: new Date(Date.now() - d * 864e5).toISOString().slice(0, 10) })) } }
     if (at == '/search') { const t = u.searchParams.get('type').split(','), f = { track, album, artist: i => A[i % 5], playlist: list }; const r = Object.fromEntries(t.map(k => [k + 's', f[k] ? paged(u, 30, 10, f[k]) : { items: [] }])); if (u.searchParams.has('best_match')) r.best_match = { items: [A[0]] }; return r }
     let m
     if (m = at.match(/^\/playlists\/p(\d)$/)) return method == 'GET' ? list(+m[1]) : null
-    if (at.match(/^\/playlists\/p\d\/items$/)) return method == 'GET' ? paged(u, 130, 100, i => ({ item: track(i) })) : null
+    if (at.match(/^\/playlists\/p\d\/items$/)) return method == 'GET' ? paged(u, 130, 100, i => ({ item: track(i), added_at: `2025-01-01T00:${String(i % 60).padStart(2, 0)}:${String(Math.floor(i / 60)).padStart(2, 0)}Z` })) : null
     if (m = at.match(/^\/albums\/al(\d+)$/)) return { ...album(+m[1]), label: 'Kiosk Tapes', tracks: { items: range(12, track), next: null } }
     if (at.match(/^\/albums\/al\d+\/tracks/)) return paged(u, 12, 50, track)
     if (m = at.match(/^\/artists\/ar(\d)$/)) return A[m[1]]
@@ -85,6 +87,65 @@ function fake() {
   const last = (p, part) => p.evaluate(s => window.calls.findLast(c => JSON.stringify(c).includes(s)), part)
   const go = async (p, hash, sel) => { await p.evaluate(h => location.hash === h || new Promise(r => { addEventListener('hashchange', r, { once: true }); location.hash = h }), hash); await p.waitForSelector('#page:not([aria-busy])'); await p.waitForSelector(sel) }
   const test = async (name, fn) => { try { await fn(); console.log('ok  ', name) } catch (e) { console.log('FAIL', name, '\n', e.message); process.exitCode = 1 } }
+
+  // New pages have their own storage, so these run next to the rest.
+  const more = (async () => {
+    const p = await open(); await p.waitForSelector('.card'); await p.waitForFunction(() => /This PC/.test(document.querySelector('#device').textContent))
+    const names = () => p.evaluate(() => [...document.querySelectorAll('#page .track .name')].map(n => n.textContent)), play = () => last(p, '/me/player/play').then(c => c[1].body), n = () => p.locator('.track.picked').count()
+    const playing = (i, ms = 3500) => p.evaluate(([i, ms]) => fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(i), context: { uri: 'spotify:playlist:p2' }, position: { position_ms: ms, timestamp_ms: Date.now(), speed: 1 }, volume: 62, options: { shuffle: false, repeat: 'off' } }), [i, ms])
+    await test('sort a playlist, and play in that order', async () => {
+      await go(p, '#/playlist/p0', '#page .track'); const own = await names()
+      await p.selectOption('[aria-label="Sort songs"]', 'title'); await p.waitForFunction(() => document.querySelectorAll('#page .track').length === 130 && document.querySelector('#page .track .name').textContent !== 'Ferry Lights')
+      const all = await names(); assert.deepEqual(all, all.toSorted(new Intl.Collator([], { numeric: true, sensitivity: 'base' }).compare)); assert.equal(await p.textContent('#page .track >> nth=129 >> .num span'), '130')
+      const third = await p.getAttribute('#page .track >> nth=2', 'data-uri'); await p.dblclick('#page .track >> nth=2 >> .len'); await p.waitForFunction(() => calls.some(c => c[1]?.path?.startsWith('/me/player/play'))); assert.equal((await play()).uris[0], third)
+      await p.selectOption('[aria-label="Sort songs"]', 'added'); await p.waitForFunction(() => document.querySelector('#page .track').dataset.uri === 'spotify:track:t119')
+      await p.selectOption('[aria-label="Sort songs"]', ''); await p.waitForFunction(() => document.querySelector('#page .track').dataset.uri === 'spotify:track:t0'); assert.deepEqual((await names()).slice(0, 50), own.slice(0, 50))
+    })
+    await test('select songs: Ctrl, Shift, all, queue, remove', async () => {
+      const at = i => p.locator('#page .track').nth(i).locator('.len')
+      await at(1).click({ modifiers: ['Control'] }); await at(4).click({ modifiers: ['Shift'] }); assert.equal(await n(), 4); await at(2).click({ modifiers: ['Control'] }); assert.equal(await n(), 3); await p.waitForSelector('.picks >> text=3 selected'); await shot(p, 'select')
+      await p.click('.picks [aria-label="Add to queue"]'); await p.waitForSelector('#toast >> text=Added 3 songs'); assert.equal(await p.evaluate(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/queue?uri=')).length), 3)
+      await p.locator('#page .track').nth(1).click({ button: 'right' }); await p.click('#menu >> text=Remove'); await p.waitForSelector('#dlg >> text=Remove 3 songs?'); await p.click('#dlg .solid'); await p.waitForSelector('#toast >> text=Removed')
+      assert.deepEqual((await last(p, 'DELETE'))[1].body, { items: [1, 3, 4].map(i => ({ uri: 'spotify:track:t' + i })) })
+      await p.waitForFunction(() => !document.querySelector('.picks')); await p.waitForSelector('#page:not([aria-busy]) .track'); await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('Control+a'); await p.waitForSelector('.picks >> text=130 selected'); await p.keyboard.press('Escape'); assert.equal(await n(), 0)
+    })
+    await test('songs a playlist already has: only the new ones, or none', async () => {
+      const posts = () => p.evaluate(() => calls.filter(c => c[1]?.method === 'POST' && c[1].path.includes('/items')).map(c => c[1].body.uris))
+      await p.evaluate(() => fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(200), position: { position_ms: 0, timestamp_ms: Date.now(), speed: 1 }, volume: 62, options: { shuffle: false, repeat: 'off' } })); const before = (await posts()).length
+      await p.click('#keep'); await p.click('#dlg >> text=Focus'); await p.waitForSelector('#toast >> text=Added to Focus'); assert.deepEqual((await posts()).slice(before), [['spotify:track:t200']])
+      await playing(1); await p.click('#keep'); await p.click('#dlg >> text=Focus'); await p.waitForSelector('text=already has this song'); await p.click('text=Don’t add'); assert.equal((await posts()).length, before + 1)
+    })
+    await test('sticky bar, moving bars, header color, lyrics card', async () => {
+      await go(p, '#/playlist/p2', '#page .track'); await p.waitForSelector('.track.playing .bars'); assert.equal(await p.locator('.bars').count(), 1); await p.waitForFunction(() => document.querySelector('.hero').style.getPropertyValue('--tint')); await shot(p, 'header')
+      assert(await p.isHidden('.stick > b')); const tall = () => p.evaluate(() => document.querySelector('.stick').offsetHeight), h = await tall()
+      await p.evaluate(() => document.querySelector('#page').scrollTo(0, 900)); await p.waitForSelector('.stick > b >> text=Focus'); assert.equal(await tall(), h); assert(await p.isVisible('.stick .solid')); await p.waitForTimeout(shots ? 400 : 0); await shot(p, 'sticky')
+      await playing(0); await p.waitForSelector('#verse >> text=under paper light'); assert.equal(await p.locator('.bars').count(), 1)
+      await go(p, '#/artist/ar0', '.hero.wide img'); await p.waitForTimeout(shots ? 400 : 0); await shot(p, 'banner'); await go(p, '#/playlist/p2', '#page .track')
+      for (const width of [1280, 900, 780]) { await p.setViewportSize({ width, height: 820 }); assert(await p.evaluate(() => { const r = document.querySelector('.stick').getBoundingClientRect().right; return [...document.querySelector('.stick').children].every(e => e.getBoundingClientRect().right <= r + 1) }), 'bar too wide at ' + width) }
+      await p.setViewportSize({ width: 1280, height: 820 })
+    })
+    await test('smart shuffle mixes in songs from elsewhere', async () => {
+      await go(p, '#/playlist/p0', '#page .track'); await p.click('[aria-label^="Smart shuffle"]'); await p.waitForSelector('#toast >> text=/Mixed in|plain shuffle/'); const { uris } = await play(); assert(uris.length >= 75 && uris.length <= 100 && new Set(uris).size === uris.length, uris.length)
+    })
+    await test('what’s new: followed artists only, by age, kept', async () => {
+      await p.click('#places >> text=What’s new'); await p.waitForSelector('#page >> text=This week'); await p.waitForTimeout(100); await shot(p, 'new')
+      assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('#page h2')].map(e => e.textContent)), ['This week', 'This month', 'Earlier']); assert.equal(await p.locator('#page .card').count(), 3); await p.waitForSelector('text=by the 5 artists you follow')
+      const asked = () => p.evaluate(() => calls.filter(c => c[1]?.path?.includes('year%3A')).length), a = await asked(); await go(p, '#/home', '.card'); await go(p, '#/new', '#page .card'); assert.equal(await asked(), a)
+    })
+    await test('recent searches: kept when used, suggested, cleared', async () => {
+      await p.fill('#q', 'half'); await p.waitForSelector('text=Best match'); await p.fill('#q', 'pine'); await p.waitForFunction(() => location.hash.endsWith('/pine')); await p.waitForSelector('#page:not([aria-busy]) .card'); await p.click('#page .card a'); await p.waitForSelector('.hero')
+      await p.click('#q'); await p.waitForSelector('text=Recent searches'); assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.searches)), ['pine']); await shot(p, 'searches')
+      assert(await p.evaluate(() => { const o = [...document.querySelectorAll('#hints option')].map(x => x.value); return o[0] === 'pine' && o.includes('Oona Reef') })); await p.click('#page h2 >> text=Clear'); await p.waitForSelector('text=Recent searches', { state: 'detached' })
+    })
+    await test('sidebar: pin, sort, both kept', async () => {
+      const shown = () => p.evaluate(() => [...document.querySelectorAll('#shelf .item b')].map(b => b.textContent)), order = s => p.waitForFunction(s => [...document.querySelectorAll('#shelf .item b')].map(b => b.textContent).join() === s, s)
+      await p.click('#shelf >> text=Sauna', { button: 'right' }); await p.click('#menu >> text=Pin to the top'); await order('Liked songs,Sauna,Rainy commute,Kitchen loud,Focus')
+      await p.click('#sort'); await p.click('#menu >> text=A to Z'); await order('Liked songs,Sauna,Focus,Kitchen loud,Rainy commute')
+      await p.click('#sort'); await p.click('#menu >> text=Recently played'); await order('Liked songs,Sauna,Focus,Kitchen loud,Rainy commute'); await shot(p, 'pins')
+      await p.reload(); await p.waitForSelector('#shelf .item >> nth=2'); assert.equal((await shown())[1], 'Sauna'); await p.click('#shelf >> text=Sauna', { button: 'right' }); await p.click('#menu >> text=Unpin'); await p.waitForFunction(() => document.querySelectorAll('#shelf .item b')[1].textContent !== 'Sauna')
+    })
+    await p.close()
+  })()
 
   const p = await open()
   await test('home, and play waits for the player, then picks the paired computer', async () => {
@@ -168,7 +229,7 @@ function fake() {
     await p.click('#menu >> text=Add to queue')
     await p.waitForFunction(() => window.calls.some(c => c[1]?.path?.startsWith('/me/player/queue?uri=')))
     await p.click('#page .track', { button: 'right' }); await p.click('#menu >> text=Add to playlist')
-    await p.click('#dlg >> text=Focus')
+    await p.click('#dlg >> text=Focus'); await p.click('#dlg >> text=Add anyway')
     await p.waitForFunction(() => !document.querySelector('#dlg').open)
     assert.deepEqual((await last(p, '"POST"'))[1].body, { uris: ['spotify:track:t0'] })
   })
@@ -209,7 +270,7 @@ function fake() {
     await p.setViewportSize({ width: 1280, height: 820 })
     await go(p, '#/album/al1', '#page .track')
     await p.dragAndDrop('#page .track >> nth=1', '#shelf >> text=Kitchen loud')
-    await p.waitForSelector('text=Added to Kitchen loud')
+    await p.click('#dlg >> text=Add anyway'); await p.waitForSelector('text=Added to Kitchen loud')
     assert.deepEqual((await last(p, '/playlists/p1/items'))[1].body, { uris: ['spotify:track:t1'] })
     await p.click('#kinds >> text=Albums'); await p.waitForSelector('#shelf >> text=Copper Sky')
     await p.click('#view'); assert(await p.isHidden('#panel')); await p.click('#view'); assert(await p.isVisible('#panel'))
@@ -427,5 +488,6 @@ function fake() {
     await player({ type: 'engine', state: 'running' }); await player({ type: 'engine', state: 'stopped', message: 'Soloist quit (code 1).' })
     await q.waitForSelector('text=Restarting it'); await q.waitForFunction(() => calls.filter(c => c[0] === 'player_start').length === 2); assert.deepEqual(await starts(), [true, false])
   })
+  await more
   await browser.close(); server.close()
 })()

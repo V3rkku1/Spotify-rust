@@ -1,8 +1,8 @@
-import { $, h, icon, toast, act, api, get, recall, write, forget, invoke, throttle, norm, pic, time, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
-import './glass.js'
-import { lyricsPage } from './lyrics.js'
+import { $, h, icon, toast, act, api, get, recall, write, forget, invoke, throttle, norm, pic, time, pick, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
+import { tint } from './glass.js'
+import { lyricsPage, lyricsCard } from './lyrics.js'
 import { prefs, look, loadTheme, themePage, turnPage, gallery, opt, group, flip, choose } from './theme.js'
-import { djPage, djName } from './dj.js'
+import { djPage, djName, mix, find } from './dj.js'
 import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices, played } from './player.js'
 
 let me = {}
@@ -10,6 +10,7 @@ const page = $('#page')
 const enc = encodeURIComponent
 const link = uri => `https://open.spotify.com/${uri.split(':').slice(1).join('/')}`
 const canEdit = p => p.owner?.id === me.id || p.collaborative
+const chunks = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n))
 const wait = () => h('.ghosts', { role: 'status', ariaLabel: 'Loading' }, Array.from({ length: 7 }, () => h('i')))
 
 // ---- library state
@@ -39,10 +40,22 @@ async function myPlaylists() {
   for (let next = '/me/playlists?limit=50'; next;) { const r = await get(next); all.push(...r.items.filter(Boolean)); next = r.next }
   return all
 }
+const songsOf = id => `/playlists/${id}/items?limit=100&additional_types=track,episode`
+const putSongs = async (id, uris) => { for (const some of chunks(uris, 100)) await write('POST', `/playlists/${id}/items`, { uris: some }) }
+/** Adds songs, but asks first about ones the playlist already has. */
+async function addInto({ id, name }, uris) {
+  const have = new Set()
+  // shortcut: only the first 2,000 songs are checked. Raise it if longer playlists matter.
+  try { for (let next = songsOf(id), n = 0; next && n < 20; n++) { const r = await get(next); r.items.forEach(i => have.add((i.item ?? i.track)?.uri)); next = r.next } } catch { /* adding reports its own error */ }
+  const put = list => act(async () => { $('#dlg').close(); await putSongs(id, list); toast(`Added to ${name}`) })
+  const fresh = uris.filter(u => !have.has(u)), twice = uris.length - fresh.length
+  if (!twice) return put(uris)()
+  dialog('Already in this playlist', h('p', null, `“${name}” already has ${uris.length === 1 ? 'this song' : `${twice} of these ${uris.length} songs`}.`), h('.bar', null,
+    fresh.length > 0 && h('button.solid', { onclick: put(fresh) }, `Add the ${fresh.length} new`), h('button.quiet', { onclick: put(uris) }, 'Add anyway'), h('button.quiet', { onclick: () => $('#dlg').close() }, 'Don’t add')))
+}
 async function addTo(uris) {
   const lists = (await myPlaylists()).filter(canEdit)
-  const add = async id => { await write('POST', `/playlists/${id}/items`, { uris }); toast('Added to playlist'); $('#dlg').close() }
-  dialog('Add to playlist', h('button.quiet', { onclick: act(() => editPlaylist(null, add)) }, 'New playlist…'), h('.bar', null, lists.map(p => h('button.quiet', { onclick: act(() => add(p.id)) }, p.name))))
+  dialog('Add to playlist', h('button.quiet', { onclick: act(() => editPlaylist(null, id => putSongs(id, uris))) }, 'New playlist…'), h('.bar', null, lists.map(p => h('button.quiet', { onclick: act(() => { $('#dlg').close(); return addInto(p, uris) }) }, p.name))))
 }
 const share = uri => [
   ['Copy link', async () => { await navigator.clipboard.writeText(link(uri)); toast('Link copied') }],
@@ -58,27 +71,70 @@ const trackMenu = (t, extra = []) => [
 ]
 
 // ---- pieces
-let dragged
+// Ctrl and Shift select songs, as in a file list.
+let dragged = [], anchor
+const songRows = () => [...page.querySelectorAll('.track[data-uri]:not([hidden])')], picked = () => songRows().filter(r => r.classList.contains('picked'))
+const unpick = () => { page.querySelectorAll('.picked').forEach(r => r.classList.remove('picked')); showPicks() }
+const picks = h('.picks', { role: 'toolbar', ariaLabel: 'Selected songs' })
+const saveAll = async (uris, on) => { for (const some of chunks(uris, 40)) await setSaved(some.join(), on) }
+/** What can be done with the selected songs: [icon, label, action]. */
+function pickActions() {
+  const all = picked().map(r => r.dataset.uri), uris = [...new Set(all.filter(u => SONG.test(u)))], remove = [...page.children].find(e => e.removeSongs)?.removeSongs
+  return [
+    ['play', 'Play', () => play({ uris: all, shuffle: false })],
+    ['sort', 'Add to queue', () => queueAdd(...all)],
+    uris.length && ['add', 'Add to playlist…', () => addTo(uris)],
+    uris.length && ['heart', 'Save', async () => { await saveAll(uris, true); toast(`Saved ${plural(uris.length, 'song')} to your library`) }],
+    remove && ['close', 'Remove…', () => dialog(`Remove ${plural(new Set(all).size, 'song')}?`, h('.bar', null, h('button.solid', { onclick: act(async () => { $('#dlg').close(); await remove([...new Set(all)]); toast('Removed'); route() }) }, 'Remove'), h('button.quiet', { onclick: () => $('#dlg').close() }, 'Keep')))],
+  ].filter(Boolean)
+}
+function showPicks() {
+  const n = picked().length
+  if (!n) return picks.remove()
+  picks.replaceChildren(h('b', { role: 'status' }, `${n} selected`), ...pickActions().map(([i, label, fn]) => h('button', { ariaLabel: label, onclick: act(fn) }, icon(i, i === 'play'))), h('button.quiet', { onclick: unpick }, 'Clear'))
+  if (!picks.isConnected) page.append(picks)
+}
+async function pickAll() {
+  await [...page.children].find(e => e.all)?.all()
+  songRows().forEach(r => r.classList.add('picked')); showPicks()
+}
+page.addEventListener('click', e => {
+  const r = e.target.closest('.track[data-uri]'), ctrl = e.ctrlKey || e.metaKey
+  if (r && (ctrl || e.shiftKey)) {
+    e.preventDefault(); e.stopPropagation()
+    if (e.shiftKey && anchor?.isConnected) {
+      const all = songRows(), [a, b] = [all.indexOf(anchor), all.indexOf(r)].sort((x, y) => x - y)
+      if (!ctrl) unpick()
+      all.slice(a, b + 1).forEach(x => x.classList.add('picked'))
+    } else { r.classList.toggle('picked'); anchor = r }
+    showPicks()
+  } else if (!e.target.closest('.picks, button, input, select')) { anchor = r; if (picks.isConnected) unpick() }
+}, true)
+addEventListener('playing', () => { if (picks.isConnected) setTimeout(showPicks) }) // the queue may have replaced its rows
+const SONG = /^spotify:(track|episode):/
+
+const barsOn = (el, on) => { el.classList.toggle('playing', on); const b = el.querySelector('.bars'); on ? b ?? el.querySelector('.num').append(h('.bars', null, h('i'), h('i'), h('i'))) : b?.remove() }
 function row(t, n, { onplay, extra, heart, album = true }) {
   const by = t.artists.length ? t.artists : t.album ? [t.album] : []
-  const more = (x, y) => menu(x, y, trackMenu(t, extra))
+  const more = (x, y) => menu(x, y, el.classList.contains('picked') && picked().length > 1 ? pickActions().map(([, label, fn]) => [label, fn])
+    : [...trackMenu(t, extra), '-', ['Select', () => { el.classList.add('picked'); anchor = el; showPicks() }]])
   const go = act(onplay)
   const done = t.resume?.fully_played ? 1 : (t.resume?.resume_position_ms ?? 0) / t.dur
   const progress = done > 0 && h('i')
   if (progress) progress.style.width = done * 100 + '%'
-  const el = h('.track', { draggable: true, ondragstart: e => { dragged = t.uri; e.dataTransfer.setData('text/plain', link(t.uri)) }, ondragend: () => { dragged = null }, ondblclick: go, oncontextmenu: e => { e.preventDefault(); more(e.clientX, e.clientY) } },
+  const el = h('.track', { draggable: true, ondragstart: e => { dragged = el.classList.contains('picked') ? [...new Set(picked().map(r => r.dataset.uri))] : [t.uri]; e.dataTransfer.setData('text/plain', dragged.map(link).join('\n')) }, ondragend: () => { dragged = [] }, ondblclick: e => { if (!e.ctrlKey && !e.shiftKey && !e.metaKey) go() }, oncontextmenu: e => { e.preventDefault(); more(e.clientX, e.clientY) } },
     h('button.num', { ariaLabel: `Play ${t.name}`, onclick: go }, h('span', null, n), icon('play', true)),
     pic(t.images, 42),
     h('.cell', null, h('.name.cell', { title: t.name }, t.name), h('p', null, t.explicit && h('span.e', { title: 'Explicit' }, 'E'), by.flatMap((a, i) => [i ? ', ' : '', h('a', { href: hrefOf(a.uri) }, a.name)])), progress && h('.bar100', null, progress)),
     h('.cell.album', null, album && t.album ? h('a', { href: hrefOf(t.album.uri) }, t.album.name) : t.date ?? ''),
     heart ?? h('span'), h('span.len', null, time(t.dur)),
     h('button', { ariaLabel: `More for ${t.name}`, onclick: e => more(...under(e.currentTarget)) }, icon('more')))
-  el.dataset.uri = t.uri
+  el.dataset.uri = t.uri; el.song = t
   el.classList.toggle('off', !!t.off)
-  el.classList.toggle('playing', t.uri === S.item?.uri)
+  if (t.uri === S.item?.uri) barsOn(el, true)
   return el
 }
-addEventListener('playing', () => page.querySelectorAll('.track[data-uri]').forEach(r => r.classList.toggle('playing', r.dataset.uri === S.item?.uri)))
+addEventListener('playing', () => page.querySelectorAll('.track[data-uri]').forEach(r => { const on = r.dataset.uri === S.item?.uri; if (on !== r.classList.contains('playing')) barsOn(r, on) }))
 
 function subtitle(x) {
   switch (x.type) {
@@ -103,6 +159,11 @@ const grid = (items, one) => h(one ? '.grid.row1' : '.grid', null, items.filter(
 const section = (title, items, href) => items.length > 0 && h('section' + (title.match(/\.\w+$/) ?? ''), null, h('h2', null, title.replace(/\.\w+$/, ''), href && h('a', { href }, 'See all')), grid(items, true))
 const empty = (text, button) => h('.empty', null, h('p', null, text), button)
 
+const lump = nodes => {
+  const g = h('.group', null, nodes)
+  g.style.containIntrinsicHeight = `auto ${nodes.length * 46}px`
+  return g
+}
 /** Endless list. `render(item, index)` may be async per page through `prepare(items)`. */
 function pager(box, first, read, render) {
   let next = first, n = 0, busy
@@ -116,11 +177,8 @@ function pager(box, first, read, render) {
       const nodes = await render(r.items.filter(Boolean), n)
       n += r.items.length
       // Off-screen groups of rows are skipped entirely. Tracking each row alone was slow in long lists.
-      if (nodes[0]?.matches('.track')) {
-        const group = h('.group', null, nodes)
-        group.style.containIntrinsicHeight = `auto ${nodes.length * 46}px`
-        box.append(group)
-      } else box.append(...nodes)
+      if (nodes[0]?.matches('.track')) box.append(lump(nodes))
+      else box.append(...nodes)
       if (!n) box.replaceWith(empty('Nothing here yet.'))
     } catch (e) {
       const retry = h('button.quiet', { onclick: () => { end.replaceChildren(wait()); watch.observe(end) } }, 'Try again')
@@ -151,18 +209,82 @@ function filter(list) {
     const q = e.target.value.toLowerCase()
     if (q) await list.all()
     if (q !== e.target.value.toLowerCase()) return
+    unpick()
     list.classList.toggle('filtering', !!q)
     list.querySelectorAll('.track, .card').forEach(r => { r.hidden = !r.textContent.toLowerCase().includes(q) })
   }) })
 }
-function hero(x, kind, facts, images = x.images) {
-  const p = pic(images, 300)
-  if (kind === 'Artist') p.classList.add('round')
-  return h('.hero', null, p, h('div', null, h('.kind', null, kind), h('h1', null, x.name), h('p', null, facts)))
+const abc = new Intl.Collator([], { numeric: true, sensitivity: 'base' }).compare
+const SORTS = {
+  title: ['Title', (a, b) => abc(a.name, b.name)], artist: ['Artist', (a, b) => abc(a.artists[0]?.name ?? '', b.artists[0]?.name ?? '')], album: ['Album', (a, b) => abc(a.album?.name ?? '', b.album?.name ?? '')],
+  added: ['Newest added', (a, b) => (b.added ?? '').localeCompare(a.added ?? '')], length: ['Length', (a, b) => a.dur - b.dur],
 }
-const playButtons = (context, extra) => h('.bar', null,
-  h('button.solid', { onclick: act(() => play({ context, shuffle: false })) }, icon('play', true), 'Play'),
+/** Sorts a pager's songs. `list.sorted` then holds them in order, or nothing. */
+function sorter(list) {
+  let first
+  const s = choose({ '': 'Sort', ...Object.fromEntries(Object.entries(SORTS).map(([k, v]) => [k, v[0]])) }, '', act(async by => {
+    try { await list.all() } catch (e) { s.value = ''; throw e }
+    if (by !== s.value) return
+    first ??= [...list.querySelectorAll('.track')]
+    if (!first.length) return
+    const now = by ? first.toSorted((a, b) => SORTS[by][1](a.song, b.song)) : first, box = first[0].parentNode.parentNode
+    list.sorted = by && now.map(r => r.song)
+    now.forEach((r, i) => { r.querySelector('.num span').textContent = i + 1 })
+    box.replaceChildren(...chunks(now, 100).map(lump))
+  }), 'Sort songs')
+  return s
+}
+/** From this song on, in the sorted order. */
+const fromHere = (list, t) => play({ uris: list.sorted.slice(list.sorted.indexOf(t)).map(x => x.uri), shuffle: false })
+function hero(x, kind, facts, images = x.images) {
+  const src = pick(images, 60), wide = kind === 'Artist' && src
+  const el = h(wide ? '.hero.wide' : '.hero', null, pic(images, wide ? 640 : 300), h('div', null, h('.kind', null, kind), h('h1', null, x.name), h('p', null, facts)))
+  if (src) tint(src).then(color => el.style.setProperty('--tint', color(0, 42)), () => {})
+  return el
+}
+/** Stays at the top while the page scrolls, and then shows the name too. */
+const playButtons = ({ uri: context, name }, extra, list) => h('.bar.stick', null,
+  h('button.solid', { onclick: act(() => list?.sorted ? fromHere(list, list.sorted[0]) : play({ context, shuffle: false })) }, icon('play', true), 'Play'), h('b', null, name),
   h('button.quiet', { onclick: act(() => play({ context, shuffle: true })) }, icon('shuffle'), 'Shuffle'), extra)
+
+// ---- what was heard, searched and released lately
+/** Playlists and albums, newest first: Kaiku's own record on top of Spotify's, which is late. */
+const heard = items => [...played(), ...items.map(({ track, context: c, played_at }) => ({ uri: c?.type === 'playlist' ? c.uri : track.album?.uri, album: track.album, at: Date.parse(played_at) }))].sort((a, b) => b.at - a.at)
+
+const searches = () => JSON.parse(localStorage.searches ?? '[]'), names = new Set()
+/** The search box suggests old searches and names seen lately. Spotify has no public suggestions. */
+function hint(more = []) {
+  for (const n of more) { names.delete(n); names.add(n); if (names.size > 200) names.delete(names.values().next().value) }
+  $('#hints').replaceChildren(...[...new Set([...searches(), ...names])].map(value => h('option', { value })))
+}
+/** Kept once it led somewhere, so half-typed words aren't. */
+function keepSearch(q) {
+  if (!q || /^genre:|open\.spotify\.com|^spotify:/.test(q)) return
+  localStorage.searches = JSON.stringify([q, ...searches().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 10)); hint()
+}
+page.addEventListener('click', e => { if (location.hash.startsWith('#/search/') && e.target.closest('.track, .card')) keepSearch(decodeURIComponent(location.hash.split('/')[3] ?? '')) }, true)
+
+const slim = ({ id, uri, type, name, images, owner, collaborative, publisher, artists, release_date }) => ({ id, uri, type, name, images, owner, collaborative, publisher, artists: artists?.map(a => ({ name: a.name })), release_date })
+let checking
+/** One search per followed artist, a few at a time, kept for half a day. */
+async function findNews() {
+  const mine = me.id, artists = [], found = new Map(), day = 864e5
+  for (let next = '/me/following?type=artist&limit=50'; next && artists.length < 150;) { const r = await get(next); artists.push(...r.artists.items); next = r.artists.next }
+  const since = new Date(Date.now() - 90 * day).toISOString().slice(0, 10), years = [...new Set([since.slice(0, 4), new Date().getFullYear()].map(String))].join('-'), left = [...artists]
+  let failed
+  await Promise.all([1, 2, 3, 4].map(async () => {
+    for (let a; a = left.shift();) try {
+      const r = await api('GET', `/search?q=${enc(`artist:"${a.name.replaceAll('"', '')}" year:${years}`)}&type=album&limit=10`)
+      for (const x of r.albums.items) if (x && x.release_date >= since && x.artists.some(y => y.id === a.id)) found.set(a.id + x.name, slim(x))
+      if ($('#checked')) $('#checked').textContent = `Checked ${artists.length - left.length} of ${plural(artists.length, 'artist')}…`
+    } catch (e) { failed = e; left.length = 0 }
+  }))
+  if (mine !== me.id) return
+  const items = [...new Map([...found.values()].map(x => [x.id, x])).values()].sort((a, b) => b.release_date.localeCompare(a.release_date))
+  // A check cut short by an error shows what it found, and is done again next time.
+  if (items.length || !failed) localStorage['page:new'] = JSON.stringify({ at: failed ? 0 : Date.now(), items, artists: artists.length })
+  if (failed) throw failed
+}
 
 // ---- pages
 const PAGES = {
@@ -174,7 +296,8 @@ const PAGES = {
     const val = (r, f) => r.status === 'fulfilled' ? f(r.value) ?? [] : []
     // What was played from: the playlist, or else the song's album. Kaiku's own record comes on top of Spotify's, which is late.
     const mine = val(lists, r => r.items), from = new Map()
-    for (const { uri, at, album, ...known } of [...played(), ...val(recent, r => r.items).map(({ track, context: c, played_at }) => ({ uri: c?.type === 'playlist' ? c.uri : track.album?.uri, album: track.album, at: Date.parse(played_at) }))].sort((a, b) => b.at - a.at)) {
+    hint(val(artists, r => r.items).map(a => a.name))
+    for (const { uri, at, album, ...known } of heard(val(recent, r => r.items))) {
       if (uri) from.set(uri, { album, ...known, ...from.get(uri) })
     }
     const jump = await Promise.all([...from].slice(0, 6).map(([uri, { album, name, images }]) => {
@@ -194,9 +317,30 @@ const PAGES = {
       section('New albums.fresh', val(fresh, r => r.albums?.items))]
   },
 
+  async new() {
+    const box = h('div'), say = h('p.dim', { id: 'checked', role: 'status' }), again = h('button.quiet', { onclick: () => check() }, 'Check again')
+    const news = () => JSON.parse(localStorage['page:new'] ?? 'null')
+    const draw = () => {
+      const { items, artists } = news() ?? {}, age = x => (Date.now() - Date.parse(x.release_date)) / 864e5
+      if (!items) return
+      say.textContent = `From the last 3 months, by the ${plural(artists, 'artist')} you follow`
+      const parts = [['This week', x => age(x) < 7], ['This month', x => age(x) >= 7 && age(x) < 31], ['Earlier', x => age(x) >= 31]].map(([t, f]) => [t, items.filter(f)]).filter(p => p[1].length)
+      box.replaceChildren(...parts.length ? parts.map(([t, x]) => h('section', null, h('h2', null, t), grid(x))) : [empty(artists ? 'Nothing new right now.' : 'Follow artists to see their new music here.')])
+    }
+    const check = act(async () => {
+      again.disabled = true
+      if (!news()) say.textContent = 'Looking for new music…'
+      try { await (checking ??= findNews().finally(() => { checking = null })) } catch (e) { say.textContent = ''; throw e } finally { again.disabled = false; draw() }
+    })
+    draw()
+    if (Date.now() - (news()?.at ?? 0) > 12 * 3600e3) check()
+    return [h('.bar', null, h('h1', null, 'What’s new'), again), say, box]
+  },
+
   async search(type, q) {
     const TYPES = { track: 'Songs', artist: 'Artists', album: 'Albums', playlist: 'Playlists', show: 'Podcasts', episode: 'Episodes', audiobook: 'Audiobooks' }
-    if (!q) return [h('h1', null, 'Find something'), h('h2', null, 'Browse by genre'), h('.bar', null, ['pop', 'rock', 'hip hop', 'electronic', 'metal', 'indie', 'r&b', 'jazz', 'classical', 'folk', 'punk', 'soul', 'house', 'techno', 'ambient', 'country', 'latin', 'k-pop', 'reggae', 'blues'].map(g => h('a.chip', { href: `#/search/all/${enc(`genre:"${g}"`)}` }, g)))]
+    if (!q) return [h('h1', null, 'Find something'), searches().length > 0 && h('section', null, h('h2', null, 'Recent searches', h('a', { href: '#/search', onclick: e => { e.preventDefault(); localStorage.removeItem('searches'); hint(); route() } }, 'Clear')), h('.bar', null, searches().map(x => h('a.chip', { href: `#/search/all/${enc(x)}` }, x)))),
+      h('h2', null, 'Browse by genre'), h('.bar', null, ['pop', 'rock', 'hip hop', 'electronic', 'metal', 'indie', 'r&b', 'jazz', 'classical', 'folk', 'punk', 'soul', 'house', 'techno', 'ambient', 'country', 'latin', 'k-pop', 'reggae', 'blues'].map(g => h('a.chip', { href: `#/search/all/${enc(`genre:"${g}"`)}` }, g)))]
     const chips = h('.bar', null, Object.entries({ all: 'All', ...TYPES }).map(([k, v]) => h('a.chip', { href: `#/search/${k}/${enc(q)}`, 'aria-current': k === type ? 'page' : null }, v)))
     const songs = (items, start = 0) => { const t = items.map(norm); return rows(t, start, { each: (_, i) => ({ onplay: () => play({ uris: t.slice(i - start).map(x => x.uri) }) }) }) }
     if (type !== 'all') {
@@ -206,6 +350,7 @@ const PAGES = {
     const r = await get(`/search?q=${enc(q)}&type=${Object.keys(TYPES)}&limit=10&best_match=true`)
     const best = r.best_match?.items?.[0]
     const tracks = r.tracks?.items.filter(Boolean) ?? []
+    hint([...r.artists?.items ?? [], ...tracks].filter(Boolean).map(x => x.name))
     if (!Object.keys(TYPES).some(k => r[k + 's']?.items.length)) return [chips, empty(`No results for “${q}”.`)]
     return [chips, best && best.type !== 'track' && h('section', null, h('h2', null, 'Best match'), grid([best])),
       tracks.length > 0 && h('section', null, h('h2', null, 'Songs', h('a', { href: `#/search/track/${enc(q)}` }, 'See all')), await songs(tracks.slice(0, 5))),
@@ -222,17 +367,18 @@ const PAGES = {
     if (tab === 'tracks' || tab === 'episodes') {
       const key = tab === 'tracks' ? 'track' : 'episode', all = []
       list = pager(h('div'), `/me/${tab}?limit=50`, r => r, (items, n) => {
-        const t = items.map(i => norm(i[key]))
+        const t = items.map(i => ({ ...norm(i[key]), added: i.added_at }))
         all.push(...t)
-        return t.map((x, i) => row(x, n + i + 1, { onplay: () => play({ uris: all.slice(n + i).map(y => y.uri), shuffle: false }), heart: saveButton(x.uri, true) }))
+        return t.map((x, i) => row(x, n + i + 1, { onplay: () => list.sorted ? fromHere(list, x) : play({ uris: all.slice(n + i).map(y => y.uri), shuffle: false }), heart: saveButton(x.uri, true) }))
       })
-      if (tab === 'tracks') extra = h('button.solid', { onclick: act(shuffleLiked) }, icon('shuffle'), 'Shuffle liked songs')
+      list.removeSongs = uris => saveAll(uris, false)
+      extra = [tab === 'tracks' && h('button.solid', { onclick: act(shuffleLiked) }, icon('shuffle'), 'Shuffle liked songs'), sorter(list)]
     } else {
       const [, path, open = i => i] = TABS[tab]
       list = pager(h('.grid'), path, r => r.artists ?? r, items => items.map(i => card(open(i))))
       if (tab === 'playlists') extra = h('button.solid', { onclick: () => editPlaylist() }, 'New playlist')
     }
-    return [h('h1', null, 'Library'), h('.bar', null, chips, extra, filter(list)), list]
+    return [h('h1', null, 'Library'), h('.bar', null, [chips, extra, filter(list)].flat()), list]
   },
 
   async album(id) {
@@ -242,7 +388,7 @@ const PAGES = {
     const total = a.tracks.items.reduce((s, t) => s + t.duration_ms, 0)
     const list = pager(h('div'), songs, r => r, (items, n) => rows(items.map(t => ({ ...norm(t), images: a.images })), n, { album: false, each: (t, i) => ({ onplay: () => play({ context: a.uri, offset: { position: i } }) }) }))
     return [hero(a, { single: 'Single', compilation: 'Compilation' }[a.album_type] ?? 'Album', [a.artists.flatMap((x, i) => [i ? ', ' : '', h('a', { href: hrefOf(x.uri) }, x.name)]), ` · ${a.release_date} · ${plural(a.total_tracks, 'track')}${a.tracks.next ? '' : ` · ${time(total)}`}`].flat()),
-      playButtons(a.uri, [saveButton(a.uri, saved([a.uri]).then(r => r[0]), ['Save', 'Saved']), moreButton(a.uri)]), list,
+      playButtons(a, [saveButton(a.uri, saved([a.uri]).then(r => r[0]), ['Save', 'Saved']), moreButton(a)]), list,
       h('p.dim', null, [a.label, ...(a.copyrights ?? []).map(c => c.text)].filter(Boolean).join(' · '))]
   },
 
@@ -253,7 +399,7 @@ const PAGES = {
     // The top-tracks endpoint is gone; search by artist is the closest thing left.
     const [found, full, singles, on] = await Promise.all([get(`/search?q=${enc(`artist:"${a.name}"`)}&type=track&limit=10`).then(r => r.tracks.items, () => []), ...records])
     const songs = found.filter(t => t?.artists.some(x => x.id === id)).map(norm)
-    return [hero(a, 'Artist', a.genres?.join(', ')), playButtons(a.uri, [saveButton(a.uri, saved([a.uri]).then(r => r[0]), ['Follow', 'Following']), moreButton(a.uri)]),
+    return [hero(a, 'Artist', a.genres?.join(', ')), playButtons(a, [saveButton(a.uri, saved([a.uri]).then(r => r[0]), ['Follow', 'Following']), moreButton(a)]),
       songs.length > 0 && h('section', null, h('h2', null, 'Songs'), await rows(songs, 0, { each: (_, i) => ({ onplay: () => play({ uris: songs.slice(i).map(t => t.uri) }) }) })),
       section('Albums', full, `#/discography/${id}/album`), section('Singles and EPs', singles, `#/discography/${id}/single`), section('Appears on', on, `#/discography/${id}/appears_on`)]
   },
@@ -263,25 +409,25 @@ const PAGES = {
   },
 
   async playlist(id) {
-    const songs = `/playlists/${id}/items?limit=100&additional_types=track,episode`
+    const songs = songsOf(id)
     get(songs)
     const p = await get(`/playlists/${id}?fields=id,uri,name,description,images,owner,public,collaborative,snapshot_id,items.total`)
     const mine = canEdit(p)
     const count = p.items?.total ?? p.tracks?.total
     const about = h('span')
     about.textContent = new DOMParser().parseFromString(p.description ?? '', 'text/html').body.textContent // descriptions arrive HTML-escaped
-    const buttons = [p.owner.id === me.id ? h('button.quiet', { onclick: () => editPlaylist(p) }, 'Edit') : saveButton(p.uri, saved([p.uri]).then(r => r[0]), ['Save', 'Saved']), moreButton(p.uri)]
+    const buttons = [p.owner.id === me.id ? h('button.quiet', { onclick: () => editPlaylist(p) }, 'Edit') : saveButton(p.uri, saved([p.uri]).then(r => r[0]), ['Save', 'Saved']), moreButton(p)]
     const box = h('div')
     let from
     const list = pager(box, songs, r => r, async (items, n) => {
-      const all = items.map((i, k) => ({ t: i.item ?? i.track, at: n + k })).filter(x => x.t?.uri).map(x => ({ ...norm(x.t), at: x.at }))
+      const all = items.map((i, k) => ({ t: i.item ?? i.track, at: n + k, added: i.added_at })).filter(x => x.t?.uri).map(({ t, ...x }) => ({ ...norm(t), ...x }))
       const nodes = await rows(all, n, { each: t => ({
-        onplay: () => play({ context: p.uri, offset: { position: t.at } }),
-        extra: mine ? [['Remove from this playlist', async () => { await write('DELETE', `/playlists/${id}/items`, { items: [{ uri: t.uri }] }); toast('Removed'); route() }]] : [],
+        onplay: () => list.sorted ? fromHere(list, t) : play({ context: p.uri, offset: { position: t.at } }),
+        extra: mine ? [['Remove from this playlist', async () => { await list.removeSongs([t.uri]); toast('Removed'); route() }]] : [],
       }) })
       if (mine) nodes.forEach((el, k) => {
         const at = all[k].at
-        el.addEventListener('dragstart', () => { from = at })
+        el.addEventListener('dragstart', () => { if (!list.sorted && dragged.length < 2) from = at })
         el.ondragover = e => { if (from != null) { e.preventDefault(); el.classList.add(from < at ? 'under' : 'over') } }
         el.ondragleave = () => el.classList.remove('over', 'under')
         el.addEventListener('dragend', () => { from = null })
@@ -295,18 +441,19 @@ const PAGES = {
       })
       return nodes
     })
+    if (mine) list.removeSongs = async uris => { for (const some of chunks(uris, 100)) await write('DELETE', `/playlists/${id}/items`, { items: some.map(uri => ({ uri })) }) }
     return [hero(p, p.collaborative ? 'Collaborative playlist' : p.public ? 'Playlist' : 'Private playlist', [`By ${p.owner.display_name ?? p.owner.id}${count == null ? '' : ` · ${plural(count, 'track')}`}`, p.description && h('br'), about]),
-      playButtons(p.uri, [...buttons, filter(list)]), list]
+      playButtons(p, [h('button.quiet', { ariaLabel: 'Smart shuffle: mixes in songs that fit', onclick: act(() => smartShuffle(songs)) }, icon('smart')), ...buttons, sorter(list), filter(list)], list), list]
   },
 
   async show(id) {
     const s = await get(`/shows/${id}`)
-    return [hero(s, 'Podcast', [s.publisher, h('br'), s.description]), h('.bar', null, saveButton(s.uri, saved([s.uri]).then(r => r[0]), ['Follow', 'Following']), moreButton(s.uri)), episodes(`/shows/${id}/episodes?limit=50`, s)]
+    return [hero(s, 'Podcast', [s.publisher, h('br'), s.description]), h('.bar', null, saveButton(s.uri, saved([s.uri]).then(r => r[0]), ['Follow', 'Following']), moreButton(s)), episodes(`/shows/${id}/episodes?limit=50`, s)]
   },
   async episode(id) {
     const e = await get(`/episodes/${id}`)
     return [hero(e, 'Episode', [h('a', { href: hrefOf(e.show.uri) }, e.show.name), ` · ${e.release_date} · ${time(e.duration_ms)}`]),
-      h('.bar', null, h('button.solid', { onclick: act(() => play({ uris: [e.uri] })) }, icon('play', true), 'Play'), saveButton(e.uri, saved([e.uri]).then(r => r[0]), ['Save', 'Saved']), moreButton(e.uri)), h('p', null, e.description)]
+      h('.bar', null, h('button.solid', { onclick: act(() => play({ uris: [e.uri] })) }, icon('play', true), 'Play'), saveButton(e.uri, saved([e.uri]).then(r => r[0]), ['Save', 'Saved']), moreButton(e)), h('p', null, e.description)]
   },
   async track(id) {
     location.replace(hrefOf((await get(`/tracks/${id}`)).album.uri))
@@ -314,7 +461,7 @@ const PAGES = {
   },
   async audiobook(id) {
     const b = await get(`/audiobooks/${id}`)
-    return [hero(b, 'Audiobook', [b.authors.map(a => a.name).join(', '), ` · Read by ${b.narrators.map(n => n.name).join(', ')}`]), h('.bar', null, saveButton(b.uri, saved([b.uri]).then(r => r[0]), ['Save', 'Saved']), moreButton(b.uri)), episodes(`/audiobooks/${id}/chapters?limit=50`, b)]
+    return [hero(b, 'Audiobook', [b.authors.map(a => a.name).join(', '), ` · Read by ${b.narrators.map(n => n.name).join(', ')}`]), h('.bar', null, saveButton(b.uri, saved([b.uri]).then(r => r[0]), ['Save', 'Saved']), moreButton(b)), episodes(`/audiobooks/${id}/chapters?limit=50`, b)]
   },
 
   async queue() {
@@ -350,7 +497,7 @@ const PAGES = {
       ...await rows(t, 0, { each: (_, i) => ({ onplay: () => play({ uris: uris.slice(i) }) }) })]
   },
 }
-function moreButton(uri) { return h('button.quiet', { ariaLabel: 'More', onclick: e => menu(...under(e.currentTarget), share(uri)) }, icon('more')) }
+const moreButton = x => h('button.quiet', { ariaLabel: 'More', onclick: e => menu(...under(e.currentTarget), [x.type + 's' in KINDS && pinItem(x), ...share(x.uri)]) }, icon('more'))
 function episodes(path, parent) {
   const all = []
   return pager(h('div'), path, r => r, (items, n) => {
@@ -359,16 +506,23 @@ function episodes(path, parent) {
     return t.map((x, i) => row(x, n + i + 1, { onplay: () => play({ uris: all.slice(n + i).map(y => y.uri) }) }))
   })
 }
-/** Two random pages of the collection: a fair mix without downloading all of it. */
-async function shuffleLiked() {
-  const { total } = await get('/me/tracks?limit=50')
-  if (!total) throw new Error('No liked songs yet.')
-  const pages = Math.ceil(total / 50)
-  const chosen = new Set([Math.floor(Math.random() * pages), Math.floor(Math.random() * pages)])
-  const got = await Promise.all([...chosen].map(p => get(`/me/tracks?limit=50&offset=${p * 50}`)))
-  const uris = got.flatMap(r => r.items.map(i => i.track.uri))
-  for (let i = uris.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [uris[i], uris[j]] = [uris[j], uris[i]] }
-  await play({ uris, shuffle: false })
+/** Two random pages of a list: a fair mix without downloading all of it. */
+async function sample(path, size) {
+  const { total } = await get(path)
+  if (!total) throw new Error('No songs here yet.')
+  return (await Promise.all(mix(Array.from({ length: Math.ceil(total / size) }, (_, i) => i)).slice(0, 2).map(p => get(`${path}&offset=${p * size}`)))).flatMap(r => r.items)
+}
+const shuffleLiked = async () => play({ uris: mix(await sample('/me/tracks?limit=50', 50)).map(i => i.track.uri), shuffle: false })
+/** Up to 75 of the playlist's songs, with one that fits after every three: same artists, or their genres. */
+async function smartShuffle(path) {
+  const own = mix(await sample(path, 100)).map(i => i.item ?? i.track).filter(t => t?.artists?.[0]?.id).slice(0, 75), has = new Set(own.map(t => t.uri))
+  if (!own.length) throw new Error('There are no songs to mix here.')
+  const artists = [...new Map(own.map(t => [t.artists[0].id, t.artists[0]])).values()].slice(0, 6)
+  const genres = (await Promise.all(artists.slice(0, 3).map(a => get(`/artists/${a.id}`, 60).catch(() => null)))).flatMap(a => a?.genres ?? [])
+  const found = await Promise.all([...artists.map(a => `artist:"${a.name.replaceAll('"', '')}"`), ...[...new Set(genres)].slice(0, 3).map(g => `genre:"${g}"`)].map(q => find(q, Math.random() < .5 ? 0 : 10).catch(() => [])))
+  const extra = mix(found.flat()).filter(t => !has.has(t.uri) && has.add(t.uri)).slice(0, Math.ceil(own.length / 3)).map(t => t.uri), n = extra.length
+  await play({ uris: [...own.flatMap((t, i) => i % 3 === 2 && extra.length ? [t.uri, extra.pop()] : [t.uri]), ...extra], shuffle: false })
+  toast(n ? `Mixed in ${plural(n, 'song')} that fit` : 'Found nothing new that fits, so it’s a plain shuffle')
 }
 
 // ---- playlist editor
@@ -511,7 +665,7 @@ PAGES.settings = async () => {
     page.querySelectorAll('.opt').forEach(o => { o.hidden = !(o.textContent + o.closest('section').firstChild.textContent).toLowerCase().includes(q) })
   } })
   const button = (text, fn) => h('button.quiet', { onclick: act(fn) }, text)
-  const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the song': 'L', 'Add the song to a playlist': 'P', Equalizer: 'E', 'Full-screen player': 'F', Lyrics: 'Y', 'Shrink the library': 'Ctrl + B', 'Standard look': 'Ctrl + Shift + R', Search: 'Ctrl + K' }
+  const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the song': 'L', 'Add the song to a playlist': 'P', Equalizer: 'E', 'Select songs': 'Ctrl or Shift + click', 'Select every song': 'Ctrl + A', 'Full-screen player': 'F', Lyrics: 'Y', 'Shrink the library': 'Ctrl + B', 'Standard look': 'Ctrl + Shift + R', Search: 'Ctrl + K' }
   eq = s.eq
   const names = Object.keys(curves()), nameNow = curveName()
   const preset = choose({ ...!nameNow && { '': 'My own mix' }, ...Object.fromEntries(names.map(n => [n, n])) }, nameNow ?? '', act(async n => { if (n) { await setEq({ on: true, gains: [...curves()[n]] }); power.checked = true } }), 'Preset')
@@ -530,7 +684,7 @@ PAGES.settings = async () => {
     group('app', 'App',
       s.os !== 'linux' && opt('Keep playing when the window closes', 'Kaiku stays in the tray', flip(s.tray, act(on => invoke('set_tray', { on })))),
       opt('Updates', `You have version ${s.version}. Checked at start and every 6 hours`, button('Check now', () => lookForUpdate(true))),
-      opt(me.display_name ?? 'Signed in', 'Your Spotify account', button('Sign out', async () => { await invoke('logout'); forget(true); setSignedIn(false); await setup() }))),
+      opt(me.display_name ?? 'Signed in', 'Your Spotify account', button('Sign out', async () => { await invoke('logout'); forget(true); localStorage.removeItem('searches'); names.clear(); hint(); setSignedIn(false); await setup() }))),
     group('keys', 'Keyboard shortcuts', h('.keys', null, Object.entries(keys).map(([what, key]) => opt(what, null, h('kbd', null, key)))))]
   return [h('.settings.cards', null, h('header', null, h('.bar', null, h('h1', null, 'Settings'), find),
     h('.bar', { role: 'group', ariaLabel: 'Go to' }, sections.map(x => h('button.chip', { onclick: () => { find.value = ''; find.oninput(); x.scrollIntoView({ behavior: prefs.lite || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }) } }, x.firstChild.textContent)))), sections,
@@ -596,26 +750,41 @@ function quick(el, name, fn) {
   p.onclick = e => { if (!document.body.classList.contains('rail')) { e.preventDefault(); act(fn)() } }
   return el
 }
+// Pins are kept per account.
+const pins = () => JSON.parse(localStorage['pins ' + me.id] ?? '[]')
+function pinItem(x) {
+  const old = pins(), on = old.some(p => p.uri === x.uri)
+  return [on ? 'Unpin' : 'Pin to the top', () => { localStorage['pins ' + me.id] = JSON.stringify(on ? old.filter(p => p.uri !== x.uri) : [...old, slim(x)]); toast(on ? 'Unpinned' : 'Pinned to the top of your library'); shelf() }]
+}
+const ORDERS = { '': 'Spotify’s order', recent: 'Recently played', az: 'A to Z' }
+const sortShelf = e => menu(...under(e.currentTarget), Object.entries(ORDERS).map(([k, t]) => [`${(localStorage.order ?? '') === k ? '● ' : ''}${t}`, () => { localStorage.order = k; shelf() }]))
 async function shelf() {
   const mine = kind, [, path, open = i => i] = KINDS[mine]
   $('#kinds').replaceChildren(...Object.entries(KINDS).map(([k, v]) => h('button.chip', { ariaPressed: k === mine, onclick: () => { kind = k; shelf() } }, v[0])))
   try {
-    const r = await get(path), list = r.artists ?? r
+    const order = localStorage.order, r = await get(path), list = r.artists ?? r, all = [...list.items]
+    if (order) for (let next = list.next; next;) { const r = await get(next), l = r.artists ?? r; all.push(...l.items); next = l.next }
+    const at = order === 'recent' && new Map(heard(await get('/me/player/recently-played?limit=50', 2).then(r => r.items, () => [])).reverse().map(x => [x.uri, x.at]))
     if (mine !== kind) return
+    const items = all.filter(Boolean).map(open), top = pins().filter(p => p.type + 's' === mine).map(p => items.find(x => x.uri === p.uri) ?? p), pinned = new Set(top.map(x => x.uri))
+    if (order === 'az') items.sort((a, b) => abc(a.name, b.name))
+    if (at) items.sort((a, b) => (at.get(b.uri) ?? 0) - (at.get(a.uri) ?? 0))
+    hint(items.slice(0, 50).map(x => x.name))
     $('#shelf').replaceChildren(
       ...mine === 'playlists' ? [quick(h('a.item.liked', { href: '#/library/tracks' }, pic(null, 44, 'heart'), h('div', null, h('b', null, 'Liked songs'), h('p', null, 'Your saved tracks'))), 'Liked songs, shuffled', shuffleLiked)] : [],
-      ...list.items.filter(Boolean).map(open).map(x => {
-        const el = h(x.type === 'artist' ? 'a.item.round' : 'a.item', { href: hrefOf(x.uri), title: x.name, ondblclick: act(() => play({ context: x.uri })) }, pic(x.images, 44), h('div', null, h('b', null, x.name), h('p', null, subtitle(x))))
+      ...[...top, ...items.filter(x => !pinned.has(x.uri))].map(x => {
+        const el = h(x.type === 'artist' ? 'a.item.round' : 'a.item', { href: hrefOf(x.uri), title: x.name, ondblclick: act(() => play({ context: x.uri })) }, pic(x.images, 44), h('div', null, h('b', null, x.name), h('p', null, pinned.has(x.uri) && icon('pin'), subtitle(x))))
         el.dataset.uri = x.uri
+        el.oncontextmenu = e => menu(e.clientX, e.clientY, [['Play', () => play({ context: x.uri })], pinItem(x), '-', ...share(x.uri)])
         quick(el, x.name, () => play({ context: x.uri }))
         if (x.type === 'playlist' && canEdit(x)) {
-          el.ondragover = e => { if (/^spotify:(track|episode):/.test(dragged)) { e.preventDefault(); el.classList.add('drop') } }
+          el.ondragover = e => { if (dragged.length && dragged.every(u => SONG.test(u))) { e.preventDefault(); el.classList.add('drop') } }
           el.ondragleave = () => el.classList.remove('drop')
-          el.ondrop = act(async e => { e.preventDefault(); el.classList.remove('drop'); await write('POST', `/playlists/${x.id}/items`, { uris: [dragged] }); toast(`Added to ${x.name}`) })
+          el.ondrop = act(async e => { e.preventDefault(); el.classList.remove('drop'); await addInto(x, dragged) })
         }
         return el
       }),
-      list.next ? h('a.item', { href: `#/library/${mine}` }, icon('more'), 'Show all') : '')
+      list.next && !order ? h('a.item', { href: `#/library/${mine}` }, icon('more'), 'Show all') : '')
     mark()
   } catch (e) { $('#shelf').replaceChildren(empty(e.message ?? String(e), h('button.quiet', { onclick: shelf }, 'Try again'))) }
 }
@@ -628,7 +797,7 @@ const win = window.__TAURI__.window.getCurrentWindow()
 let visit = 0, here
 const spots = new Map() // how far each visited page was scrolled, for Back and Forward
 // Left running, a list's observer keeps the whole list in memory.
-const swap = (...kids) => { for (const e of page.children) e.stop?.(); page.replaceChildren(...kids) }
+const swap = (...kids) => { anchor = null; for (const e of page.children) e.stop?.(); page.replaceChildren(...kids) }
 async function route() {
   const mine = ++visit
   if (here && page.ariaBusy !== 'true') spots.set(here, page.scrollTop)
@@ -667,7 +836,7 @@ addEventListener('hashchange', () => {
 // Links and pictures can be dragged by default, so a click with a moving hand did nothing. Only tracks are for dragging.
 addEventListener('dragstart', e => { if (!e.target.closest?.('.track') || e.target.matches('a')) { e.preventDefault(); e.stopPropagation() } }, true)
 let freshen
-addEventListener('fresh', () => { clearTimeout(freshen); freshen = setTimeout(() => { if (/^(#\/home)?$/.test(location.hash) && page.scrollTop < 40) route() }, 300) })
+addEventListener('fresh', () => { clearTimeout(freshen); freshen = setTimeout(() => { if (/^(#\/home)?$/.test(location.hash) && page.scrollTop < 40) route(); if (localStorage.order === 'recent') shelf() }, 300) })
 
 let typing
 $('#q').onfocus = () => { if (!$('#q').value) location.hash = '#/search' }
@@ -682,10 +851,10 @@ $('#q').oninput = e => {
     now[1] === 'search' ? (history.replaceState(null, '', to), route()) : location.hash = to
   }, e ? 350 : 0)
 }
-$('#q').onkeydown = e => { if (e.key === 'Enter') $('#q').oninput() }
+$('#q').onkeydown = e => { if (e.key === 'Enter') { keepSearch($('#q').value.trim()); $('#q').oninput() } }
 // Every icon button says what it does.
 addEventListener('pointerover', e => { const b = e.target.closest?.('button[aria-label]'); if (b) b.title = b.ariaLabel })
-for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', () => { location.hash = '#/settings' }], ['#equalizer', 'eq', act(equalizer)], ['#customize', 'brush', () => { location.hash = '#/theme' }], ['#fold', 'rail', () => fold(!document.body.classList.contains('rail'))], ['#hide', 'close', () => panel(true)], ['#zen', 'full', act(() => zen())], ['#add', 'add', () => editPlaylist()], ['#keep', 'add', act(() => addTo([S.item.uri]))], ['#min', 'min', () => win.minimize()], ['#max', 'max', () => win.toggleMaximize()], ['#close', 'close', () => win.close()]]) { $(id).append(icon(name)); $(id).onclick = fn }
+for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', () => { location.hash = '#/settings' }], ['#equalizer', 'eq', act(equalizer)], ['#customize', 'brush', () => { location.hash = '#/theme' }], ['#fold', 'rail', () => fold(!document.body.classList.contains('rail'))], ['#hide', 'close', () => panel(true)], ['#zen', 'full', act(() => zen())], ['#add', 'add', () => editPlaylist()], ['#sort', 'sort', sortShelf], ['#keep', 'add', act(() => addTo([S.item.uri]))], ['#min', 'min', () => win.minimize()], ['#max', 'max', () => win.toggleMaximize()], ['#close', 'close', () => win.close()]]) { $(id).append(icon(name)); $(id).onclick = fn }
 
 addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey
@@ -693,7 +862,7 @@ addEventListener('keydown', e => {
   if ($('#dlg').open || e.target.closest('input, textarea, select, [popover]')) return
   if (e.key === ' ' && e.target.closest('button, a, summary')) return
   const key = (ctrl ? 'C' : '') + (e.shiftKey ? 'S' : '') + (e.key.length === 1 ? e.key.toLowerCase() : e.key)
-  const fn = { ' ': toggle, CArrowRight: () => skip('next'), CArrowLeft: () => skip('prev'), SArrowRight: () => seek(position() + 1e4), SArrowLeft: () => seek(position() - 1e4), CArrowUp: () => volume(S.volume + 5), CArrowDown: () => volume(S.volume - 5), f: () => zen(), y: () => $('#words').click(), Cb: () => fold(!document.body.classList.contains('rail')), Escape: () => zen(false), m: mute, l: like, e: equalizer, p: () => S.item && addTo([S.item.uri]) }[key]
+  const fn = { ' ': toggle, CArrowRight: () => skip('next'), CArrowLeft: () => skip('prev'), SArrowRight: () => seek(position() + 1e4), SArrowLeft: () => seek(position() - 1e4), CArrowUp: () => volume(S.volume + 5), CArrowDown: () => volume(S.volume - 5), f: () => zen(), y: () => $('#words').click(), Cb: () => fold(!document.body.classList.contains('rail')), Escape: () => picks.isConnected ? unpick() : zen(false), Ca: pickAll, m: mute, l: like, e: equalizer, p: () => S.item && addTo([S.item.uri]) }[key]
   if (fn) { e.preventDefault(); act(fn)() }
 })
 
@@ -736,8 +905,9 @@ const quietly = () => lookForUpdate().catch(() => {}) // offline or no release y
 quietly()
 setInterval(quietly, 6 * 3600e3)
 
-$('#places').append(...[['home', '#/home', 'Home'], ['orb', '#/dj', 'DJ'], ['stats', '#/stats/short_term', 'Your stats'], ['heart', '#/library/tracks', 'Liked songs'], ['brush', '#/theme', 'Theme maker']].map(([i, href, t]) => h('a.to-' + i, { href, title: t }, icon(i), h('span', null, t))))
+$('#places').append(...[['home', '#/home', 'Home'], ['orb', '#/dj', 'DJ'], ['bell', '#/new', 'What’s new'], ['stats', '#/stats/short_term', 'Your stats'], ['heart', '#/library/tracks', 'Liked songs'], ['brush', '#/theme', 'Theme maker']].map(([i, href, t]) => h('a.to-' + i, { href, title: t }, icon(i), h('span', null, t))))
 look({})
+lyricsCard($('#verse'))
 invoke('ready_to_show')
 loadTheme().catch(() => {}) // a theme without its files still works
 const st = await invoke('status')
