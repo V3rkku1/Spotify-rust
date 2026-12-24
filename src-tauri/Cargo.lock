@@ -1928,7 +1928,7 @@ dependencies = [
 
 [[package]]
 name = "kaiku"
-version = "0.10.3"
+version = "0.11.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
