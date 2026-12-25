@@ -906,8 +906,10 @@ addEventListener('pointerdown', e => {
   early = { hash: a.hash, at: Date.now(), kids: pageAt(a.hash).load() }
   early.kids.catch(() => {})
 })
+const opened = () => document.documentElement.classList.remove('opening')
 async function route() {
-  const mine = ++visit
+  const mine = ++visit, first = mine === 1
+  if (!first) opened()
   if (here && page.ariaBusy !== 'true') spots.set(here, page.scrollTop)
   const { name, args, load } = pageAt(location.hash)
   document.querySelectorAll('nav a, #places a').forEach(a => { const [, to, sub] = a.hash.split('/'); a.ariaCurrent = to === name && (to !== 'library' || sub === args[0]) ? 'page' : null })
@@ -930,7 +932,8 @@ async function route() {
   if (!history.state) history.replaceState(crypto.randomUUID(), '')
   here = history.state
   const spot = page.scrollTop = spots.get(here) ?? 0
-  turnPage(page)
+  if (first) setTimeout(opened, 2200) // the blocks have landed
+  else turnPage(page)
   // Lists fill in after the page is shown.
   for (let i = 0, at = page.scrollTop; i < 20 && at < spot - 2; i++) {
     await new Promise(r => setTimeout(r, 50))
@@ -1078,7 +1081,7 @@ look({})
 lyricsCard($('#verse'))
 const dot = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
 dot.fillStyle = getComputedStyle(document.body).backgroundColor; dot.fillRect(0, 0, 1, 1)
-invoke('ready_to_show', { back: [...dot.getImageData(0, 0, 1, 1).data].slice(0, 3) })
+invoke('ready_to_show', { back: [...dot.getImageData(0, 0, 1, 1).data].slice(0, 3) }).finally(() => document.documentElement.classList.add('go')) // the opening waits until it can be seen
 loadTheme().catch(() => {}) // a theme without its files still works
 const st = await invoke('status')
 rememberVolume(st.volume)

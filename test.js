@@ -384,8 +384,13 @@ function fake() {
     await q.clock.runFor(4 * 60e3); assert(!await q.isVisible('#clock')); await q.clock.runFor(80e3); await q.waitForSelector('.rest.zen #clock'); assert(await q.isHidden('#dock') && await q.isVisible('#art'))
     await q.mouse.move(200, 200); await q.waitForSelector('body:not(.rest):not(.zen)'); assert(await q.isVisible('#dock') && await q.isVisible('.card')); await q.close()
   })
+  await test('opening: builds block by block once, not again on the next page, and not with simple effects', async () => {
+    const q = await open(), names = () => q.evaluate(() => document.getAnimations().map(a => a.animationName)); await q.waitForSelector('.card'); assert((await names()).includes('tile'))
+    await q.waitForSelector('html:not(.opening)', { state: 'attached' }); await go(q, '#/library/albums', '.card'); assert(!(await names()).includes('tile'))
+    await q.evaluate(async () => (await import('./theme.js')).look({ lite: true })); await q.reload(); await q.waitForSelector('.card'); assert.equal((await names()).filter(n => ['tile', 'block', 'leave'].includes(n)).length, 0); await q.close()
+  })
   await test('help: tips with keys, search in the sidebar, Ctrl+F, shortcuts, no internet', async () => {
-    const q = await open(); await q.waitForSelector('.card')
+    const q = await open(); await q.waitForSelector('.card'); await q.waitForSelector('html:not(.opening)', { state: 'attached' })
     await q.hover('#words'); await q.waitForSelector('#tip:popover-open >> text=LyricsY'); await q.hover('#mini'); await q.waitForSelector('#tip >> text=Mini player'); const box = await q.locator('#tip').boundingBox(); assert(box.y + box.height < 760 && box.x + box.width <= 1280)
     await q.mouse.down(); await q.waitForSelector('#tip', { state: 'hidden' }); await q.mouse.move(600, 300); await q.mouse.up()
     await q.click('#places >> text=Search'); await q.waitForSelector('text=Browse by genre'); assert.equal(await q.evaluate(() => document.activeElement.id), 'q'); assert.equal(await q.locator('#places a[aria-current]').textContent(), 'Search')
