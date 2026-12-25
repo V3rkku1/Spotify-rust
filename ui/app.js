@@ -178,14 +178,14 @@ function section(title, items, href, row = grid(items, true)) {
 const empty = (text, button) => h('.empty', null, h('p', null, text), button)
 
 /** Off-screen groups of rows are skipped entirely. Tracking each row alone was slow in long lists, and drawing 100 at once made scrolling stutter. */
-const lumps = nodes => chunks(nodes, 25).map(some => {
+const lumps = nodes => chunks(nodes, 20).map(some => {
   const g = h('.group', null, some)
   g.style.containIntrinsicHeight = `auto ${some.length * 46}px`
   return g
 })
 /** Endless list. `render(item, index)` may be async per page through `prepare(items)`. */
 function pager(box, first, read, render) {
-  let next = first, n = 0, busy
+  let next = first, n = 0, busy, rush
   const end = h('div', null, wait())
   const el = h('div', null, box, end)
   const more = () => busy ??= (async () => {
@@ -193,9 +193,13 @@ function pager(box, first, read, render) {
       if (!next) return
       const r = read(await get(next))
       next = r.next
-      const nodes = await render(r.items.filter(Boolean), n)
+      // The first screen shows before the rest is made. By 40, because that's how many saved songs Spotify looks up at once.
+      for (const [k, some] of chunks(r.items.filter(Boolean), 40).entries()) {
+        if (k && !rush && !document.hidden) await new Promise(r => requestAnimationFrame(() => setTimeout(r)))
+        const nodes = await render(some, n + k * 40)
+        box.append(...nodes[0]?.matches('.track') ? lumps(nodes) : nodes)
+      }
       n += r.items.length
-      box.append(...nodes[0]?.matches('.track') ? lumps(nodes) : nodes)
       if (!n) box.replaceWith(empty('Nothing here yet.'))
     } catch (e) {
       const retry = h('button.quiet', { onclick: () => { end.replaceChildren(wait()); watch.observe(end) } }, 'Try again')
@@ -212,7 +216,7 @@ function pager(box, first, read, render) {
   const watch = new IntersectionObserver(e => { if (e.at(-1).isIntersecting) more().catch(() => {}) }, { root: page, rootMargin: '600px' })
   watch.observe(end)
   el.stop = () => watch.disconnect()
-  el.all = async () => { while (next) await more() }
+  el.all = async () => { rush = true; try { while (next) await more() } finally { rush = false } }
   return el
 }
 
