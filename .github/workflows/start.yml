@@ -1,0 +1,86 @@
+# Temporary: finds out where the start time goes.
+name: start
+on:
+  push:
+    branches: [claude/wonderful-clarke-55xvbx]
+    paths: [.github/workflows/start.yml]
+permissions:
+  contents: read
+jobs:
+  start:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { machine: [1, 2, 3] }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri, shared-key: windows, save-if: false }
+      - name: Add the clock
+        shell: python
+        run: |
+          def ed(f, *p):
+              s = open(f, encoding='utf-8').read()
+              for a, b in p:
+                  assert s.count(a) == 1, (a, s.count(a)); s = s.replace(a, b)
+              open(f, 'w', encoding='utf-8', newline='\n').write(s)
+          ed('src-tauri/src/main.rs',
+            ("static SHOWN: AtomicBool = AtomicBool::new(false);", """static SHOWN: AtomicBool = AtomicBool::new(false);
+          fn trace(s: &str) {
+              use std::io::Write;
+              let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+              let _ = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("kaiku-trace.txt")).and_then(|mut f| writeln!(f, "{t} {s}"));
+          }"""),
+            ("fn ready_to_show(app: AppHandle) {\n", "fn ready_to_show(app: AppHandle, t: Vec<(String, f64)>) {\n    for (n, t) in t { trace(&format!(\"js {n} {t:.0}\")); }\n    trace(\"ready\");\n"),
+            ("    tauri::Builder::default()\n", "    trace(\"main\");\n    tauri::Builder::default()\n        .on_page_load(|_, p| trace(match p.event() { tauri::webview::PageLoadEvent::Started => \"page started\", _ => \"page finished\" }))\n"),
+            ("        .setup(|app| {\n", "        .setup(|app| {\n            trace(\"setup\");\n"),
+            ("                    eprintln!(\"media key {code}: {e}\");\n                }\n            }\n", "                    eprintln!(\"media key {code}: {e}\");\n                }\n            }\n            trace(\"setup done\");\n"))
+          ed('ui/app.js', ("invoke('ready_to_show')", "{ const n = performance.getEntriesByType('navigation')[0], o = performance.timeOrigin; invoke('ready_to_show', { t: [['origin', o], ['html', o + n.responseEnd], ['modules', o + Math.max(...performance.getEntriesByType('resource').filter(r => /\\.js$/.test(r.name)).map(r => r.responseEnd))], ['first line', o + window.t0], ['drawn', o + performance.now()]] }) }"))
+          ed('ui/core.js', ("export const $ ", "window.t0 = performance.now()\nexport const $ "))
+      - run: cargo build --release --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - shell: pwsh
+        run: |
+          Add-Type @'
+          using System; using System.Runtime.InteropServices;
+          public static class Win {
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(IntPtr kind, string title);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
+            [DllImport("ntdll.dll")] static extern int NtSetSystemInformation(int what, ref int how, int size);
+            [DllImport("ntdll.dll")] static extern int RtlAdjustPrivilege(int p, bool on, bool thread, out bool was);
+            // Drops the files Windows keeps in memory, as after a restart.
+            public static string Cold() { bool was; int a = RtlAdjustPrivilege(13, true, false, out was); int empty = 2, flush = 3, purge = 4; int b = NtSetSystemInformation(80, ref empty, 4), c = NtSetSystemInformation(80, ref flush, 4), d = NtSetSystemInformation(80, ref purge, 4); return a + " " + b + " " + c + " " + d; }
+          }
+          '@
+          $file = "$env:TEMP\kaiku-trace.txt"; $data = "$env:LOCALAPPDATA\app.kaiku.player"
+          $exe = "$pwd\src-tauri\target\release\kaiku.exe"
+          function Start-Kaiku($label, $exe, [switch]$fresh, [switch]$cold, $flags = '') {
+            Get-Process kaiku, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+            Remove-Item $file -ErrorAction SilentlyContinue
+            if ($fresh) { Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue }
+            if ($cold) { [void][Win]::Cold(); Start-Sleep 1 }
+            $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $flags
+            $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); $clock = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process $exe -PassThru
+            do { Start-Sleep -Milliseconds 10; $w = [Win]::FindWindowW([IntPtr]::Zero, 'Kaiku') } until (($w -ne 0 -and [Win]::IsWindowVisible($w)) -or $clock.Elapsed.TotalSeconds -gt 30)
+            $seen = $clock.ElapsedMilliseconds; Start-Sleep -Milliseconds 1500
+            $steps = if (Test-Path $file) { Get-Content $file | ForEach-Object { $x = $_ -split ' '; if ($x[1] -eq 'js') { '{0} {1}' -f ($x[2..($x.Count - 2)] -join ' '), ([long]$x[-1] - $at) } else { '{0} {1}' -f ($x[1..9] -join ' '), ([long]$x[0] - $at) } } }
+            "START $label | visible $seen | " + ($steps -join ', ')
+          }
+          'Cold works: ' + [Win]::Cold()
+          (Get-CimInstance Win32_PnPSignedDriver | Where-Object DeviceClass -eq 'DISPLAY').DeviceName
+          (Get-MpComputerStatus -ErrorAction SilentlyContinue | Select-Object RealTimeProtectionEnabled | Out-String).Trim()
+          $quick = '--no-first-run --disable-background-networking --disable-component-update --disable-sync --disable-extensions --disable-default-apps'
+          Start-Kaiku 'very first' $exe -fresh
+          foreach ($i in 1..2) {
+            Start-Kaiku 'cold' $exe -cold
+            Start-Kaiku 'cold, fresh' $exe -fresh -cold
+            Start-Kaiku 'cold, fewer services' $exe -cold -flags $quick
+            Start-Kaiku 'cold, no gpu process' $exe -cold -flags '--disable-gpu'
+            Start-Kaiku 'cold, no proxy search' $exe -cold -flags '--no-proxy-server'
+            Start-Kaiku 'fresh' $exe -fresh
+            Start-Kaiku 'warm' $exe
+            Start-Kaiku 'warm, fewer services' $exe -flags $quick
+            Start-Kaiku 'warm, no proxy search' $exe -flags '--no-proxy-server'
+          }
+          Get-Process kaiku -ErrorAction SilentlyContinue | Stop-Process -Force
