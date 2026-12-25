@@ -10,7 +10,8 @@ const page = $('#page')
 const enc = encodeURIComponent
 const link = uri => `https://open.spotify.com/${uri.split(':').slice(1).join('/')}`
 const canEdit = p => p.owner?.id === me.id || p.collaborative
-const day = d => d?.length === 10 ? new Date(d).toLocaleDateString([], { dateStyle: 'medium', timeZone: 'UTC' }) : d // some only have a year
+const DAY = new Intl.DateTimeFormat([], { dateStyle: 'medium', timeZone: 'UTC' }) // made once: a new one for every row took 10 ms per list
+const day = d => d?.length === 10 ? DAY.format(new Date(d)) : d // some only have a year
 const chunks = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n))
 const wait = () => h('.ghosts', { role: 'status', ariaLabel: 'Loading' }, Array.from({ length: 7 }, () => h('i')))
 
@@ -164,11 +165,13 @@ function card(x) {
     h('button.go', { ariaLabel: `Play ${x.name}`, onclick: go }, icon('play', true)))
 }
 const grid = (items, one) => h(one ? '.grid.row1' : '.grid', null, items.filter(Boolean).map(card))
+/** Liquid glass bends the covers under the sidebar. Without any it looks the same as a plain tint, which costs nothing. */
+const covered = () => $('#side').classList.toggle('over', !!page.querySelector('.moved'))
 /** 'Title.class', items, link to all of them. One row that moves sideways. */
 function section(title, items, href, row = grid(items, true)) {
   if (!items.length) return
   const [back, on] = [['back', -1, 'Back'], ['fwd', 1, 'More']].map(([i, way, t]) => h('button', { ariaLabel: `${t}: ${title.replace(/\.\w+$/, '')}`, onclick: () => row.scrollBy({ left: way * (row.clientWidth - parseFloat(getComputedStyle(row).paddingLeft)) * .85, behavior: prefs.lite || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }) }, icon(i)))
-  const show = row.onscroll = () => { const far = row.scrollWidth - row.clientWidth; back.hidden = on.hidden = far < 2; back.disabled = row.scrollLeft < 2; on.disabled = row.scrollLeft > far - 2 }
+  const show = row.onscroll = () => { const far = row.scrollWidth - row.clientWidth; back.hidden = on.hidden = far < 2; back.disabled = row.scrollLeft < 2; on.disabled = row.scrollLeft > far - 2; row.classList.toggle('moved', row.scrollLeft > 2); covered() }
   new ResizeObserver(show).observe(row)
   return h('section' + (title.match(/\.\w+$/) ?? ''), null, h('h2', null, title.replace(/\.\w+$/, ''), h('span.ways', null, href && h('a', { href }, 'See all'), back, on)), row)
 }
@@ -309,12 +312,6 @@ async function findNews() {
 
 // ---- pages
 const aboutList = id => `/playlists/${id}?fields=id,uri,name,description,images,owner,public,collaborative,snapshot_id,items.total`
-// Asked for when the mouse goes down, so the page is already on its way at the click.
-addEventListener('pointerdown', e => {
-  const [, kind, id] = e.button ? [] : e.target.closest?.('a[href^="#/"]')?.hash.split('/') ?? []
-  if (id && kind === 'album') { get(`/albums/${id}`); get(`/albums/${id}/tracks?limit=50`) }
-  if (id && kind === 'playlist') { get(aboutList(id)); get(songsOf(id)) }
-})
 const PAGES = {
   async home() {
     const hour = new Date().getHours()
@@ -331,7 +328,8 @@ const PAGES = {
     const jump = await Promise.all([...from].slice(0, 6).map(([uri, { album, name, images }]) => {
       if (album?.uri === uri) return album
       if (uri.startsWith('spotify:album:')) return recall(`/albums/${idOf(uri)}`, 1440).catch(() => null)
-      return mine.find(p => p?.uri === uri) ?? recall(`/playlists/${idOf(uri)}?fields=id,uri,type,name,images,owner`, 1440).catch(() => name ? { type: 'playlist', uri, name, images } : album)
+      // Spotify refuses its own playlists. Those show the way they looked while playing.
+      return mine.find(p => p?.uri === uri) ?? recall(`/playlists/${idOf(uri)}?fields=id,uri,type,name,images,owner`, 1440).catch(() => null).then(p => p ?? (name ? { type: 'playlist', uri, name, images } : album))
     }))
     const recents = new Map(jump.filter(Boolean).map(x => [x.uri, x]))
     // Only these six are kept for next time, or storage fills up.
@@ -886,11 +884,22 @@ const win = window.__TAURI__.window.getCurrentWindow()
 let visit = 0, here
 const spots = new Map() // how far each visited page was scrolled, for Back and Forward
 // Left running, a list's observer keeps the whole list in memory.
-const swap = (...kids) => { anchor = null; picks.replaceChildren(); for (const e of page.children) e.stop?.(); page.replaceChildren(...kids); tintPage() }
+const swap = (...kids) => { anchor = null; picks.replaceChildren(); for (const e of page.children) e.stop?.(); page.replaceChildren(...kids); tintPage(); covered() }
+const pageAt = hash => { const [name = 'home', ...args] = hash.slice(2).split('/').filter(Boolean).map(decodeURIComponent); return { name, args, load: () => (PAGES[name] ?? PAGES.home)(...args) } }
+// A click takes about 100 ms from press to release. The page starts loading at the press.
+let early
+const tooEarly = () => { early?.kids.then(k => { for (const e of k.flat()) e?.stop?.() }, () => {}); early = null }
+addEventListener('pointerdown', e => {
+  const a = e.button === 0 && !e.ctrlKey && !e.shiftKey && e.target.closest?.('a[href^="#/"]')
+  if (!a || a.hash === location.hash || !/^#\/(playlist|album|artist|discography|show|library|stats)\//.test(a.hash)) return
+  tooEarly()
+  early = { hash: a.hash, at: Date.now(), kids: pageAt(a.hash).load() }
+  early.kids.catch(() => {})
+})
 async function route() {
   const mine = ++visit
   if (here && page.ariaBusy !== 'true') spots.set(here, page.scrollTop)
-  const [name = 'home', ...args] = location.hash.slice(2).split('/').filter(Boolean).map(decodeURIComponent)
+  const { name, args, load } = pageAt(location.hash)
   document.querySelectorAll('nav a, #places a').forEach(a => { const [, to, sub] = a.hash.split('/'); a.ariaCurrent = to === name && (to !== 'library' || sub === args[0]) ? 'page' : null })
   if (document.activeElement !== $('#q')) $('#q').value = name === 'search' ? args[1] ?? '' : ''
   mark()
@@ -899,8 +908,10 @@ async function route() {
   // Fast pages swap straight in. Slow ones show placeholders.
   page.ariaBusy = 'true'
   const slow = setTimeout(() => swap(wait()), prefs.turn === 'fly' ? 600 : 180) // a placeholder would take the flying cover away
+  if (early?.hash !== location.hash || Date.now() - early.at > 1500) tooEarly()
+  const started = early?.kids; early = null
   let kids
-  try { kids = await (PAGES[name] ?? PAGES.home)(...args) } catch (e) { kids = [empty(reason(e), h('button.quiet', { onclick: route }, 'Try again'))] }
+  try { kids = await (started ?? load()) } catch (e) { kids = [empty(reason(e), h('button.quiet', { onclick: route }, 'Try again'))] }
   clearTimeout(slow)
   if (mine !== visit) return
   page.ariaBusy = null

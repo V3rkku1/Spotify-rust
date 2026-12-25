@@ -862,7 +862,9 @@ nav{position:relative}
 @property --lit{syntax:"<angle>";inherits:true;initial-value:-120deg}
 [data-frame=liquid]{--hi:light-dark(#fff,#fffc);--rim:inset calc(cos(var(--lit))*-1.4px) calc(sin(var(--lit))*-1.4px) 1px -.5px var(--hi),inset calc(cos(var(--lit))*1.2px) calc(sin(var(--lit))*1.2px) 1px -.6px color-mix(in srgb,var(--hi),transparent 45%),inset 0 0 0 .5px light-dark(#fff9,#fff3),inset 0 0 14px -2px light-dark(#fff9,#ffffff26);--drop:0 10px 34px -10px light-dark(#0004,#000a),0 0 0 .5px light-dark(#0001,#0003)}
 [data-frame=liquid] :is(.glass,.pod,dialog){border:0;background:none;background-color:color-mix(in srgb,var(--bg),transparent 40%);box-shadow:var(--rim),var(--drop);backdrop-filter:blur(14px) saturate(1.7)}
-[data-frame=liquid]:not(.lite,.moving) :is(.glass,.pod).bent{background-color:transparent;backdrop-filter:var(--lens)}
+[data-frame=liquid]:not(.lite,.moving) :is(.glass,.pod).bent:not(#side:not(.over)){background-color:transparent;backdrop-filter:var(--lens)}
+/* The same colours as the lens gives, so nothing jumps when a cover slides under. */
+[data-frame=liquid]:not(.lite,.moving) #side:not(.over){backdrop-filter:none;background-color:light-dark(#ffffffbd,color-mix(in srgb,var(--bg),transparent 74%))}
 /* Nothing moves behind this one, so it needs no live blur. */
 [data-frame=liquid] #panel{backdrop-filter:none}
 [data-frame=liquid] body:not(.zen) #panel{background-color:color-mix(in srgb,var(--bg),transparent 60%)}

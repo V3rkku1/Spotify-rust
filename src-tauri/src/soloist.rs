@@ -108,7 +108,7 @@ impl Soloist {
     /// Downloads the current Soloist from Spotify and returns the program. The old one plays on until the new one is here.
     pub async fn download(&self) -> Result<PathBuf, String> {
         let text = |e: reqwest::Error| format!("Can't download the player: {}", e.without_url());
-        let mut r = reqwest::Client::new().get(SOURCE).timeout(Duration::from_secs(600)).send().await.and_then(|r| r.error_for_status()).map_err(text)?;
+        let mut r = crate::spotify::HTTP.get(SOURCE).timeout(Duration::from_secs(600)).send().await.and_then(|r| r.error_for_status()).map_err(text)?;
         let (total, mut data, mut told) = (r.content_length().unwrap_or(0), Vec::new(), 0);
         while let Some(chunk) = r.chunk().await.map_err(text)? {
             data.extend_from_slice(&chunk);

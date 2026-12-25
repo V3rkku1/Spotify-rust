@@ -40,7 +40,7 @@ impl Config {
 
 #[tauri::command]
 async fn status(sp: State<'_, Spotify>, p: State<'_, Soloist>, cfg: State<'_, Config>) -> Result<Value, ()> {
-    let (client_id, logged_in) = sp.status().await;
+    let (client_id, logged_in) = sp.status();
     let s = cfg.get();
     Ok(json!({"version": env!("CARGO_PKG_VERSION"), "client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "autostart": autostart::get("Kaiku"), "stand_in": cfg!(windows).then_some(s.stand_in), "game": cfg!(windows).then_some(s.game), "eq": p.eq.get(), "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
 }
@@ -420,6 +420,8 @@ fn main() {
             #[cfg(not(target_os = "linux"))]
             tray(app)?;
             app.manage(Spotify::new(&dir));
+            let h = app.handle().clone();
+            tauri::async_runtime::spawn(async move { h.state::<Spotify>().warm().await });
             let h = app.handle().clone();
             let player = Soloist::new(dir.join("soloist"), Arc::new(move |v| drop(h.emit("player", v))));
             player.eq.set(eq);

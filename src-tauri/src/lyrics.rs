@@ -1,6 +1,6 @@
 //! Lyrics from LRCLIB, a free community database. Spotify's own lyrics have no public API.
 use serde_json::{Value, json};
-use std::time::Duration;
+use crate::spotify::HTTP;
 
 /// "Song (feat. X) - Remastered 2011" is listed as "Song".
 fn plain_title(t: &str) -> &str {
@@ -39,9 +39,8 @@ fn fit(l: &Value, song: &Song) -> Option<u8> {
 
 #[tauri::command]
 pub async fn lyrics(title: String, artists: Vec<String>, album: String, secs: f64) -> Result<Value, String> {
-    let http = reqwest::Client::builder().user_agent("Kaiku").timeout(Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
     let ask = async |path: &str, query: &[(&str, &str)]| {
-        let r = http.get(format!("https://lrclib.net/api/{path}")).query(query).send().await?;
+        let r = HTTP.get(format!("https://lrclib.net/api/{path}")).header("User-Agent", "Kaiku").query(query).send().await?;
         if r.status().as_u16() == 404 { Ok(Value::Null) } else { r.error_for_status()?.json::<Value>().await }
     };
     let song = Song { title: &title, artists: &artists, secs };

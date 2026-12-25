@@ -88,10 +88,10 @@ export function get(path, minutes = 10) {
   const value = api('GET', path)
   if (cache.size > 100) cache.delete(cache.keys().next().value)
   cache.set(path, { value, until: Date.now() + minutes * 60e3 })
-  value.catch(() => cache.delete(path))
+  value.catch(e => e?.status === 404 || cache.delete(path)) // what isn't there now won't be there in a minute
   return value
 }
-/** Like get, but answers at once with what it said last time. A changed answer arrives as a 'fresh' event. */
+/** Like get, but answers at once with what it said last time, also when that was "not found" (null). A changed answer arrives as a 'fresh' event. */
 export function recall(path, minutes) {
   const key = 'page:' + path, old = localStorage[key]
   const now = get(path, minutes).then(v => {
@@ -99,8 +99,8 @@ export function recall(path, minutes) {
     if (s !== old) { try { localStorage[key] = s } catch {} if (old) dispatchEvent(new Event('fresh')) }
     return v
   })
+  now.catch(e => { if (e?.status === 404) localStorage[key] = 'null' })
   if (!old) return now
-  now.catch(() => {})
   return Promise.resolve(JSON.parse(old))
 }
 export const forget = account => { cache.clear(); if (account) Object.keys(localStorage).filter(k => k.startsWith('page:')).forEach(k => localStorage.removeItem(k)) }

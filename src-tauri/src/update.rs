@@ -1,5 +1,6 @@
 //! Updates from this project's public GitHub releases, checked against the SHA-256 GitHub lists for each file.
 // skipped: tauri-plugin-updater. It needs a signing key; here, whoever controls the GitHub repository is trusted.
+use crate::spotify::HTTP;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{path::Path, time::Duration};
@@ -37,7 +38,7 @@ fn pick(release: &Value, current: &str) -> Result<Option<Update>, String> {
 async fn get(url: &str, secs: u64) -> Result<Vec<u8>, String> {
     let text = |e: reqwest::Error| format!("Can't reach GitHub: {}", e.without_url());
     // GitHub refuses requests without a user agent.
-    let r = reqwest::Client::new().get(url).header("User-Agent", "Kaiku").timeout(Duration::from_secs(secs)).send().await.map_err(text)?;
+    let r = HTTP.get(url).header("User-Agent", "Kaiku").timeout(Duration::from_secs(secs)).send().await.map_err(text)?;
     if r.status() == 404 {
         return Err("There's no release on GitHub yet.".into());
     }

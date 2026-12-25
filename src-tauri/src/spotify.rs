@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
+    sync::{LazyLock, Mutex as Lock},
     time::{Duration, Instant},
 };
 use tokio::{
@@ -14,6 +15,9 @@ use tokio::{
     net::TcpListener,
     sync::Mutex,
 };
+
+/// One client for the whole app. Each new one reads the system's certificates and opens its own connections.
+pub static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| reqwest::Client::builder().timeout(Duration::from_secs(20)).build().expect("TLS setup"));
 
 const SCOPES: &str = "user-read-private user-read-playback-state user-modify-playback-state \
 user-read-currently-playing user-read-recently-played user-read-playback-position user-top-read \
@@ -44,16 +48,16 @@ struct Stored {
 
 #[derive(Default)]
 struct Tokens {
-    stored: Stored,
     access: String,
     expires: Option<Instant>,
 }
 
 pub struct Spotify {
-    http: reqwest::Client,
     accounts: String,
     api: String,
     file: PathBuf,
+    /// Never held while waiting for Spotify, so the window can always ask who is signed in.
+    stored: Lock<Stored>,
     tokens: Mutex<Tokens>,
     blocked: Mutex<HashMap<String, Instant>>,
 }
@@ -106,19 +110,26 @@ impl Spotify {
         let file = dir.join("login.json");
         let stored = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         Self {
-            http: reqwest::Client::builder().timeout(Duration::from_secs(20)).build().expect("TLS setup"),
             accounts: accounts.into(),
             api: api.into(),
             file,
-            tokens: Mutex::new(Tokens { stored, ..Default::default() }),
+            stored: Lock::new(stored),
+            tokens: Default::default(),
             blocked: Default::default(),
         }
     }
 
     /// (client id, logged in)
-    pub async fn status(&self) -> (String, bool) {
-        let t = self.tokens.lock().await;
-        (t.stored.client_id.clone(), !t.stored.refresh_token.is_empty())
+    pub fn status(&self) -> (String, bool) {
+        let s = self.stored.lock().unwrap();
+        (s.client_id.clone(), !s.refresh_token.is_empty())
+    }
+
+    /// Fetches the token and connects while the window still loads, so the first page doesn't wait for either.
+    pub async fn warm(&self) {
+        if self.status().1 {
+            let _ = tokio::join!(self.access(None), HTTP.get(&self.api).send()); // the second is refused without a token, and only connects
+        }
     }
 
     pub async fn login(&self, client_id: &str, open: impl FnOnce(&str) -> Result<(), String>) -> Result<(), ApiError> {
@@ -170,7 +181,7 @@ impl Spotify {
             .map_err(|_| err(401, "Login timed out. Try again."))??;
 
         let mut t = self.tokens.lock().await;
-        t.stored = Stored { client_id: client_id.into(), refresh_token: String::new() };
+        *self.stored.lock().unwrap() = Stored { client_id: client_id.into(), refresh_token: String::new() };
         self.exchange(&mut t, &[("grant_type", "authorization_code"), ("code", &code), ("redirect_uri", &redirect), ("code_verifier", &verifier)])
             .await
     }
@@ -178,7 +189,7 @@ impl Spotify {
     /// Spotify answers a made-up code differently when it doesn't know the Client ID. Better to hear that here than on a browser page.
     async fn check_client(&self, client_id: &str) -> Result<(), ApiError> {
         let form = [("grant_type", "authorization_code"), ("code", "check"), ("redirect_uri", "http://127.0.0.1:8000/callback"), ("client_id", client_id), ("code_verifier", "check")];
-        let reply = self.http.post(format!("{}/api/token", self.accounts)).form(&form).send().await?.text().await?;
+        let reply = HTTP.post(format!("{}/api/token", self.accounts)).form(&form).send().await?.text().await?;
         if serde_json::from_str::<Value>(&reply).is_ok_and(|v| v["error"] == "invalid_client") {
             return Err(err(400, "Spotify doesn't know that Client ID. Copy it again from your app's page."));
         }
@@ -187,16 +198,15 @@ impl Spotify {
 
     async fn exchange(&self, t: &mut Tokens, form: &[(&str, &str)]) -> Result<(), ApiError> {
         let mut form = form.to_vec();
-        let id = t.stored.client_id.clone();
+        let id = self.status().0;
         form.push(("client_id", &id));
-        let r = self.http.post(format!("{}/api/token", self.accounts)).form(&form).send().await?;
+        let r = HTTP.post(format!("{}/api/token", self.accounts)).form(&form).send().await?;
         let status = r.status();
         if !status.is_success() {
             let body: Value = r.json().await.unwrap_or_default();
             if body["error"] == "invalid_grant" {
-                t.stored.refresh_token.clear();
                 t.access.clear();
-                self.save(&t.stored)?;
+                self.keep(|s| s.refresh_token.clear())?;
                 return Err(err(401, "Login expired. Sign in again."));
             }
             // Anything else may pass: keep the refresh token.
@@ -207,31 +217,30 @@ impl Spotify {
         t.access = r.access_token;
         t.expires = Some(Instant::now() + Duration::from_secs(r.expires_in.saturating_sub(60)));
         if let Some(new) = r.refresh_token {
-            t.stored.refresh_token = new;
-            self.save(&t.stored)?;
+            self.keep(|s| s.refresh_token = new)?;
         }
         Ok(())
     }
 
-    fn save(&self, s: &Stored) -> Result<(), ApiError> {
-        write_private(&self.file, &serde_json::to_vec(s).unwrap()).map_err(|e| err(0, format!("Can't save login: {e}")))
+    fn keep(&self, change: impl FnOnce(&mut Stored)) -> Result<(), ApiError> {
+        let mut s = self.stored.lock().unwrap();
+        change(&mut s);
+        write_private(&self.file, &serde_json::to_vec(&*s).unwrap()).map_err(|e| err(0, format!("Can't save login: {e}")))
     }
 
     pub async fn logout(&self) -> Result<(), ApiError> {
-        let mut t = self.tokens.lock().await;
-        let client_id = std::mem::take(&mut t.stored.client_id);
-        *t = Tokens { stored: Stored { client_id, ..Default::default() }, ..Default::default() };
-        self.save(&t.stored)
+        *self.tokens.lock().await = Tokens::default();
+        self.keep(|s| s.refresh_token.clear())
     }
 
     /// A valid access token. The lock makes parallel requests share one refresh, since refresh tokens can rotate.
     async fn access(&self, rejected: Option<&str>) -> Result<String, ApiError> {
         let mut t = self.tokens.lock().await;
-        if t.stored.refresh_token.is_empty() {
+        let refresh = self.stored.lock().unwrap().refresh_token.clone();
+        if refresh.is_empty() {
             return Err(err(401, "Sign in first."));
         }
         if t.expires.is_none_or(|e| e <= Instant::now()) || rejected == Some(&t.access) {
-            let refresh = t.stored.refresh_token.clone();
             self.exchange(&mut t, &[("grant_type", "refresh_token"), ("refresh_token", &refresh)]).await?;
         }
         Ok(t.access.clone())
@@ -254,7 +263,7 @@ impl Spotify {
         let mut token = self.access(None).await?;
         let (mut refreshed, mut tries) = (false, 0);
         loop {
-            let mut r = self.http.request(method.clone(), format!("{}{path}", self.api)).bearer_auth(&token);
+            let mut r = HTTP.request(method.clone(), format!("{}{path}", self.api)).bearer_auth(&token);
             r = match (&jpeg, &body) {
                 (Some(j), _) => r.header("Content-Type", "image/jpeg").body(j.clone()),
                 (_, Some(b)) => r.json(b),
@@ -371,7 +380,7 @@ mod tests {
             let (url, _) = server(vec![(400, "", reply)]).await;
             let s = Spotify::with_hosts(&dir(if kept { "keep" } else { "drop" }), &url, &url);
             assert!(s.request("GET", "/me", None, None).await.is_err());
-            assert_eq!(s.status().await.1, kept);
+            assert_eq!(s.status().1, kept);
         }
     }
 
@@ -390,5 +399,24 @@ mod tests {
         assert_eq!(callback_code("GET /callback?code=x&state=evil HTTP/1.1", "s"), None);
         assert_eq!(callback_code("GET /favicon.ico HTTP/1.1", "s"), None);
         assert_eq!(callback_code("GET /callback?error=access_denied&state=s HTTP/1.1", "s"), Some(Err("access_denied".into())));
+    }
+
+    #[tokio::test]
+    async fn warms_up_without_blocking_the_window() {
+        // A login server that never answers must not hold up the question who is signed in.
+        let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let s = Spotify::with_hosts(&dir("silent"), &format!("http://{}", silent.local_addr().unwrap()), "http://127.0.0.1:9");
+        tokio::select! {
+            _ = s.warm() => panic!("nobody answered"),
+            _ = async { silent.accept().await.unwrap(); assert_eq!(s.status(), ("c".into(), true)) } => {}
+        }
+
+        // The token it fetched is the one the first page uses.
+        let (accounts, asked) = server(vec![(200, "", r#"{"access_token":"a1","expires_in":3600}"#)]).await;
+        let (api, _seen) = server(vec![(401, "", "{}"), (200, "", r#"{"ok":true}"#)]).await;
+        let s = Spotify::with_hosts(&dir("warm"), &accounts, &api);
+        s.warm().await;
+        assert_eq!(s.request("GET", "/me", None, None).await.unwrap()["ok"], true);
+        assert_eq!(asked.lock().unwrap().len(), 1);
     }
 }

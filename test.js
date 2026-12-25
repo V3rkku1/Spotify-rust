@@ -407,16 +407,23 @@ function fake() {
   })
   await test('liquid glass: rows slide under the sidebar, lenses fit, light and dark, simple effects', async () => {
     const q = await open(); await q.waitForSelector('.card'); await go(q, '#/theme/themes', '.looks'); await q.click('.looks >> text="Liquid glass"'); await go(q, '#/home', '.row1 .card')
-    await q.waitForFunction(() => ['#dock', '#side', '#q', '#window'].every(s => document.querySelector(s).matches('.bent'))); assert.match(await q.$eval('#side', e => getComputedStyle(e).backdropFilter), /url\(.*#lens-side/)
+    await q.waitForFunction(() => ['#dock', '#side', '#q', '#window'].every(s => document.querySelector(s).matches('.bent'))); const glass = () => q.$eval('#side', e => getComputedStyle(e).backdropFilter); assert.equal(await glass(), 'none', 'nothing under it yet')
     const edge = await q.$eval('#side', e => e.getBoundingClientRect().right), row = q.locator('#page .repeat .row1'), left = i => row.locator('.card').nth(i).evaluate(e => e.getBoundingClientRect().left)
     assert(await left(0) >= edge); const seen = await row.evaluate(r => { const end = r.getBoundingClientRect().right; return [...r.children].filter(c => c.getBoundingClientRect().right <= end).length })
-    await q.click('[aria-label="More: On repeat this month"]'); await q.waitForFunction(() => document.querySelector('#page .repeat .row1').scrollLeft > 300); await q.waitForTimeout(600); assert(await left(0) < edge); assert(await left(seen) >= edge, 'a card was skipped')
+    await q.click('[aria-label="More: On repeat this month"]'); await q.waitForFunction(() => document.querySelector('#page .repeat .row1').scrollLeft > 300); await q.waitForTimeout(600); assert(await left(0) < edge); assert(await left(seen) >= edge, 'a card was skipped'); assert.match(await glass(), /url\(.*#lens-side/)
     const tone = () => q.$eval('#lens-side feFuncR', e => e.getAttribute('tableValues')), dark = await tone(); await go(q, '#/theme/colors', '#page select, #page .opt'); await q.evaluate(async () => (await import('./theme.js')).look({ theme: 'light' })); assert.notEqual(await tone(), dark)
     await q.evaluate(async () => (await import('./theme.js')).look({ lite: true })); assert.equal(await q.$eval('#side', e => getComputedStyle(e).backdropFilter), 'none')
     // With things flying behind it the glass has no live blur, so it needs its own colour.
     for (const frame of ['liquid', 'glass']) { await q.evaluate(async frame => (await import('./theme.js')).look({ lite: false, fx: 'notes', frame }), frame); const [blur, back] = await q.$eval('#dock', e => [getComputedStyle(e).backdropFilter, getComputedStyle(e).backgroundColor]); assert.equal(blur, 'none'); assert(+back.match(/[\d.]+(?=\)$)/) > .8, frame + ' ' + back) }
     await q.evaluate(async () => (await import('./theme.js')).look({ fx: 'none', frame: 'liquid' }))
     for (const width of [761, 1001, 1121, 1261]) { await q.setViewportSize({ width, height: 700 }); const b = await q.locator('#close').boundingBox(); assert(b.x + b.width <= width, `${width}: past the edge`) }
+    await q.close()
+  })
+  await test('speed: pages load from the press on, refused playlists are remembered', async () => {
+    const q = await open(); await q.waitForSelector('#page .artists .card'); const asked = s => q.evaluate(s => calls.filter(c => c[0] === 'api' && c[1].path.includes(s)).length, s)
+    await go(q, '#/settings', '.opt'); await go(q, '#/home', '.card'); assert.equal(await asked('/playlists/hidden'), 1)
+    await q.locator('#page .artists .card a').first().scrollIntoViewIfNeeded(); await q.hover('#page .artists .card a >> nth=0'); await q.mouse.down(); await q.waitForFunction(() => calls.some(c => c[1]?.path?.startsWith('/search?q=artist'))); assert.equal(await q.evaluate(() => location.hash), '#/home')
+    await q.mouse.up(); await q.waitForSelector('#page:not([aria-busy]) .hero.wide'); assert.equal(await asked('/search?q=artist'), 1)
     await q.close()
   })
   await test('gaming mode: a switch, no effects during a game, keys from inside it', async () => {
