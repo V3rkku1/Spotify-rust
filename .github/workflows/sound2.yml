@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { code: [after, before] }
+      matrix: { code: [after, before], machine: [1, 2] }
     steps:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
@@ -23,6 +23,10 @@ jobs:
         run: |
           sed -i 's/let rate = speakers().filter(.*$/let rate = RATE;/; /AvSetMmThreadCharacteristicsW(w!/d; s/, Threading::AvSetMmThreadCharacteristicsW//; s/core::{Interface, w}/core::Interface/' src-tauri/src/eq.rs
           git diff --stat; grep -n "let rate = RATE" src-tauri/src/eq.rs
+      - shell: bash # The test's own tone and recorder must not be what stutters.
+        run: |
+          sed -i '/#\[cfg(test)\]/,$ s/let _ = wasapi::initialize_mta().ok();/let _ = wasapi::initialize_mta().ok(); let _ = unsafe { windows::Win32::System::Threading::AvSetMmThreadCharacteristicsW(windows::core::w!("Pro Audio"), \&mut 0) };/' src-tauri/src/eq.rs
+          grep -c 'AvSetMmThreadCharacteristicsW(w' src-tauri/src/eq.rs || true; grep -c 'Threading::AvSetMmThreadCharacteristicsW(windows' src-tauri/src/eq.rs
       - run: cargo test --locked --no-run --manifest-path src-tauri/Cargo.toml
       - shell: pwsh
         run: |
@@ -53,8 +57,8 @@ jobs:
           function Hear($label) { & $exe --ignored --nocapture live_sound 2>&1 | Select-String 'Hz, before|start peak|slider at|^after|test result|clean sound|: down|silent|burst' | ForEach-Object { "RATE $label | $_" } }
           # As busy as with a heavy game that Windows favors. The load ends by itself.
           [void][Sound]::Set(48000); Start-Sleep 2
-          foreach ($i in 1..5) {
+          foreach ($i in 1..9) {
             1..([Environment]::ProcessorCount * 2) | ForEach-Object { (Start-Process pwsh -ArgumentList '-NoProfile', '-Command', '$c = [Diagnostics.Stopwatch]::StartNew(); while ($c.Elapsed.TotalSeconds -lt 22) {}' -WindowStyle Hidden -PassThru).PriorityClass = 'High' }
-            Hear 'game'; Start-Sleep 12
+            Hear 'game'; Start-Sleep 9
           }
           exit 0
