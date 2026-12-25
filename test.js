@@ -18,7 +18,7 @@ function fake() {
     if (at == '/me/library/contains') return u.searchParams.get('uris').split(',').map(x => saved.has(x))
     if (at == '/me/library') { saved[method == 'PUT' ? 'add' : 'delete'](u.searchParams.get('uris')); return null }
     if (at == '/me/player') return null
-    if (at == "/me/player/play" && window.refuse) { window.refuse = 0; throw { status: 404, message: "Device not found" } }
+    if (at == "/me/player/play" && window.refuse) { window.refuse--; throw { status: 404, message: "Device not found" } }
     if (at == '/me/player/devices') return { devices: [{ id: 'dev1', name: 'Kaiku' }, ...window.app ? [{ id: 'pc', name: 'DESKTOP', type: 'Computer' }] : []] }
     if (at == '/me/player/recently-played') return { items: range(12, i => ({ track: track(i), played_at: '2026-12-20T18:00:00Z', context: [0, 1, 2, 4].includes(i) ? { type: 'playlist', uri: 'spotify:playlist:' + ['p1', 'p1', 'p8', , 'hidden'][i] } : null })) }
     if (at.startsWith('/me/top/artists')) return { items: A }
@@ -563,9 +563,15 @@ function fake() {
   })
   await test('play wakes this computer when the device is gone', async () => {
     const r = await open(); await r.waitForSelector('.card'); await r.waitForFunction(() => /This PC/.test(document.querySelector('#device').textContent))
-    await r.evaluate(() => { window.refuse = 1 }); await r.hover('.card'); await r.click('.card .go')
+    await r.evaluate(() => { window.refuse = 2 }); await r.hover('.card'); await r.click('.card .go')
     await r.waitForFunction(() => calls.some(c => c[1]?.cmd?.command === 'activate')); await r.evaluate(() => fire('player', { type: 'device_changed', is_active: true }))
-    await r.waitForFunction(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/play')).length === 2); assert.equal((await last(r, '/me/player/play'))[1].path, '/me/player/play'); await r.close()
+    await r.waitForFunction(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/play')).length === 3); assert.equal((await last(r, '/me/player/play'))[1].path, '/me/player/play?device_id=dev1'); await r.close()
+  })
+  await test('play starts a player that quit, instead of finding no device', async () => {
+    const r = await open(); await r.waitForSelector('.card'); await r.waitForFunction(() => /This PC/.test(document.querySelector('#device').textContent))
+    await r.evaluate(() => { for (let i = 0; i < 4; i++) { fire('player', { type: 'engine', state: 'running' }); fire('player', { type: 'engine', state: 'stopped', message: 'Soloist quit (code 1).' }) } calls.length = 0 })
+    await r.hover('.card'); await r.click('.card .go'); await r.waitForFunction(() => calls.some(c => c[1]?.path?.startsWith('/me/player/play?')))
+    assert.equal(await r.evaluate(() => calls.filter(c => c[0] === 'player_start').length), 1); assert.equal((await last(r, '/me/player/play?'))[1].path, '/me/player/play?device_id=dev1'); await r.close()
   })
   const q = await open('?out')
   await test('a restarted player goes on where the song was; the queue page follows along', async () => {

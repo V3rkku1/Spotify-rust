@@ -22,7 +22,7 @@ function setPos(p) { S.pos = p.position_ms; S.at = p.timestamp_ms; S.speed = p.s
 
 let launching = false
 export async function startEngine(fresh = false) {
-  launching = true; engine.message = ''; changed()
+  clearTimeout(again); launching = true; engine.message = ''; changed()
   try {
     await invoke('player_start', { fresh })
     // The old player's goodbye may arrive before the new one's first event.
@@ -150,9 +150,15 @@ export async function loadQueue() {
 
 export const devices = async () => (await api('GET', '/me/player/devices')).devices
 
+const best = async () => {
+  const all = (await devices()).filter(d => d.id)
+  return all.find(d => d.is_active && !d.is_restricted) ?? all.find(d => d.name === engine.name) ?? (engine.paired ? null : all.find(d => !d.is_restricted))
+}
 /** '' when a device is already active, else a query naming the best one. */
 async function target(sep = '?') {
   if (S.local || S.device) return ''
+  // It quit, and may be waiting to restart. Its own error shows as a message; other devices can still play.
+  if (engine.state === 'stopped' && !launching && localStorage.paired) await startEngine().catch(() => {})
   if (coming()) {
     toast('Starting the player…')
     await until(() => !coming() || S.device, 30e3)
@@ -160,8 +166,7 @@ async function target(sep = '?') {
     if (engine.state === 'running' && !engine.paired) localStorage.paired = '' // never paired after all: don't wait again
     else if (coming()) throw new Error('The player is taking longer than usual. Try again in a moment.')
   }
-  const all = await devices()
-  const d = all.find(d => d.is_active) ?? all.find(d => d.name === engine.name) ?? (engine.paired ? null : all.find(d => !d.is_restricted))
+  const d = await best()
   // Soloist can drop off the Web API's list while idle; activating brings it back.
   if (!d && engine.paired) { await wake(); return '' }
   if (!d) throw new Error(engine.state === 'running' && !engine.paired ? 'Finish setup first: Settings, Sound on this computer.' : 'No playback device. Set one up in Settings, or open Spotify on another device.')
@@ -169,14 +174,20 @@ async function target(sep = '?') {
 }
 /** Makes this computer the active device, and waits until it is. */
 const wake = async () => { await send({ command: 'activate' }); await until(() => S.local, 8e3) }
-/** Sends a play command. If the device is gone or not known to Spotify yet, wakes this computer and tries once more. */
+const gone = e => e?.status === 404 && /device/i.test(e.message)
+/** Sends a play command. If the device is gone, wakes this computer or finds another, and tries again: Spotify learns of a device a few seconds late. */
 async function start(body) {
-  const to = await target()
-  try { await api('PUT', `/me/player/play${to}`, body) } catch (e) {
-    if (e?.status !== 404 || !engine.paired) throw e
-    S.device = null
-    await wake()
-    await api('PUT', '/me/player/play', body)
+  const mine = asked, put = to => api('PUT', `/me/player/play${to}`, body)
+  try { return await put(await target()) } catch (e) { if (e?.status !== 404) throw e }
+  S.device = null
+  body ??= here() // another device doesn't know the song
+  if (engine.paired) await wake()
+  else await target()
+  for (const wait of [1000, 2000, 4000, 0]) {
+    if (mine !== asked) return // something else was picked meanwhile
+    const d = await best()
+    try { return await put(d ? `?device_id=${d.id}` : '') } catch (e) { if (!wait || !gone(e)) throw e }
+    await new Promise(done => setTimeout(done, wait))
   }
 }
 const idle = () => !S.local && !S.device && S.item
@@ -208,6 +219,8 @@ export async function pause() {
   soon()
 }
 const PLACES = /^spotify:(album|playlist):/ // only these can start at a given song
+/** The song that's shown, where it is now, as a play command. */
+const here = () => S.item ? { ...PLACES.test(S.context) ? { context_uri: S.context, offset: { uri: S.item.uri } } : { uris: [S.item.uri] }, position_ms: Math.round(position()) } : undefined
 export async function toggle() {
   if (S.playing) return pause()
   // Nothing is active, as after a restart: go on with the song that's shown.
