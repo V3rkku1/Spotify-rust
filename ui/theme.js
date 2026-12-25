@@ -24,7 +24,7 @@ const SHAPE = {
   // `hide` belongs to the theme; `away` is what the person hid, and stays when the theme changes.
   hide: new Set(Object.keys(PART)), away: new Set(Object.keys(PART)),
   dock: { card: 'Floating', bar: 'Full width' }, sidewidth: [276, 200, 380], panelwidth: [300, 240, 460], cards: [150, 110, 240],
-  layout: { side: 'In the sidebar', top: 'At the top' }, frame: { glass: 'Glass', aurora: 'Aurora', flat: 'Flat', neon: 'Neon lines', soft: 'Soft', bevel: 'Old windows', paper: 'Paper', bare: 'None' }, round: [100, 0, 150], blur: [18, 0, 40], solid: [0, 0, 100],
+  layout: { side: 'In the sidebar', top: 'At the top' }, frame: { glass: 'Glass', liquid: 'Liquid glass', aurora: 'Aurora', flat: 'Flat', neon: 'Neon lines', soft: 'Soft', bevel: 'Old windows', paper: 'Paper', bare: 'None' }, round: [100, 0, 150], blur: [18, 0, 40], solid: [0, 0, 100],
   font: names(FONTS), caps: false, size: [100, 85, 130], compact: false,
   fx: { none: 'None', petals: 'Petals', hearts: 'Hearts', notes: 'Notes', stars: 'Stars', snow: 'Snow', bubbles: 'Bubbles', rain: 'Rain', code: 'Falling code', grid: 'Neon grid' }, fxcount: [40, 5, 120], fxspeed: [50, 10, 150], scan: false,
   hover: { none: 'None', lift: 'Lift', bounce: 'Bounce', glitch: 'Glitch', shine: 'Glow', tilt: '3D' }, turn: { fade: 'Fade', slide: 'Slide', zoom: 'Zoom', glitch: 'Glitch', fly: 'Flying covers', none: 'None' }, spark: { none: 'None', stars: 'Stars', hearts: 'Hearts', notes: 'Notes', petals: 'Petals', bubbles: 'Bubbles' },
@@ -51,6 +51,7 @@ export function clean(p) {
 
 const READY = {
   Kaiku: {},
+  'Liquid glass': { match: true, back: 'cover', backblur: 38, shade: 56, glow: 60, frame: 'liquid', turn: 'fly', round: 115, cards: 165 },
   Aurora: { back: 'aurora', match: true, accent: '#b78bff', accent2: '#ff7ad9', base: '#08070f', ink: '#ffffff', dark: 0, glow: 60, frame: 'aurora', hover: 'tilt', turn: 'fly', rest: true, round: 110, cards: 175 },
   Graphite: { back: 'plain', base: '#1c1c1e', panel: '#2c2c2e', ink: '#f5f5f7', accent: '#ff375f', accent2: '#64d2ff', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
   Silver: { theme: 'light', back: 'plain', base: '#ffffff', panel: '#f2f2f7', ink: '#1d1d1f', accent: '#d70015', accent2: '#0071e3', dark: 0, solid: 100, blur: 30, frame: 'soft', cards: 170 },
@@ -97,6 +98,7 @@ async function undo() {
 
 let game = false // in gaming mode every theme goes without its effects
 listen('game', e => { game = e.payload; look({}) })
+matchMedia('(prefers-color-scheme:light)').onchange = () => look({})
 export function look(change) {
   Object.assign(prefs, change)
   localStorage.prefs = JSON.stringify(prefs)
@@ -121,7 +123,7 @@ export function look(change) {
   for (const [k, v] of Object.entries(vars)) v === '' || v == null ? root.style.removeProperty('--' + k) : root.style.setProperty('--' + k, v)
   // Constructed sheets ignore @import, and the page's rules block pictures from other sites.
   if (sheet.text !== p.css) { sheet.text = p.css; sheet.replaceSync(p.css) }
-  backdrop({ kind: p.lite && p.back === 'cover' ? 'glow' : p.back, blur: p.backblur, picture: links.image, video: isVideo(files.image), still: p.lite || matchMedia('(prefers-reduced-motion:reduce)').matches })
+  backdrop({ kind: p.lite && p.back === 'cover' ? 'glow' : p.back, blur: p.backblur, picture: links.image, video: isVideo(files.image), light: getComputedStyle(root).colorScheme === 'light', still: p.lite || matchMedia('(prefers-reduced-motion:reduce)').matches })
   setFx(p)
   const calm = p.lite || matchMedia('(prefers-reduced-motion:reduce)').matches
   if (setSky(p.back === 'aurora' && !calm) || p.back === 'image' && isVideo(files.image) && !p.lite) root.classList.add('moving')

@@ -167,7 +167,7 @@ const grid = (items, one) => h(one ? '.grid.row1' : '.grid', null, items.filter(
 /** 'Title.class', items, link to all of them. One row that moves sideways. */
 function section(title, items, href, row = grid(items, true)) {
   if (!items.length) return
-  const [back, on] = [['back', -1, 'Back'], ['fwd', 1, 'More']].map(([i, way, t]) => h('button', { ariaLabel: `${t}: ${title.replace(/\.\w+$/, '')}`, onclick: () => row.scrollBy({ left: way * row.clientWidth * .85, behavior: prefs.lite || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }) }, icon(i)))
+  const [back, on] = [['back', -1, 'Back'], ['fwd', 1, 'More']].map(([i, way, t]) => h('button', { ariaLabel: `${t}: ${title.replace(/\.\w+$/, '')}`, onclick: () => row.scrollBy({ left: way * (row.clientWidth - parseFloat(getComputedStyle(row).paddingLeft)) * .85, behavior: prefs.lite || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }) }, icon(i)))
   const show = row.onscroll = () => { const far = row.scrollWidth - row.clientWidth; back.hidden = on.hidden = far < 2; back.disabled = row.scrollLeft < 2; on.disabled = row.scrollLeft > far - 2 }
   new ResizeObserver(show).observe(row)
   return h('section' + (title.match(/\.\w+$/) ?? ''), null, h('h2', null, title.replace(/\.\w+$/, ''), h('span.ways', null, href && h('a', { href }, 'See all'), back, on)), row)

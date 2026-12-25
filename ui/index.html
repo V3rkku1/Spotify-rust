@@ -10,15 +10,15 @@
 <canvas id="fx" aria-hidden="true" hidden></canvas>
 <nav data-tauri-drag-region>
   <span id="brand" data-tauri-drag-region><img src="icon.svg" alt="" width="26" height="26"><b>Kaiku</b></span>
-  <button id="back" aria-label="Back"></button><button id="fwd" aria-label="Forward"></button>
+  <span class="pod"><button id="back" aria-label="Back"></button><button id="fwd" aria-label="Forward"></button></span>
   <span class="gap" data-tauri-drag-region></span>
   <a href="#/home">Home</a><a href="#/dj">DJ</a><a href="#/new">New</a>
   <input id="q" class="glass" type="search" placeholder="Search, or paste a Spotify link" aria-label="Search" list="hints" autocomplete="off"><datalist id="hints"></datalist>
   <a href="#/stats/short_term">Your stats</a>
   <span class="gap" data-tauri-drag-region></span>
   <span id="offline" role="status" hidden>No internet</span><button id="update" class="solid" hidden></button>
-  <button id="equalizer" aria-label="Equalizer"></button><button id="customize" aria-label="Customize"></button><button id="settings" aria-label="Settings"></button>
-  <span id="window"><button id="min" aria-label="Minimize"></button><button id="max" aria-label="Maximize"></button><button id="close" aria-label="Close"></button></span>
+  <span class="pod"><button id="equalizer" aria-label="Equalizer"></button><button id="customize" aria-label="Customize"></button><button id="settings" aria-label="Settings"></button></span>
+  <span id="window" class="pod"><button id="min" aria-label="Minimize"></button><button id="max" aria-label="Maximize"></button><button id="close" aria-label="Close"></button></span>
 </nav>
 <aside id="side" class="glass" aria-label="Library">
   <div id="places"></div>

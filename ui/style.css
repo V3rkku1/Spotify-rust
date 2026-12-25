@@ -93,7 +93,9 @@ aside header{display:flex;align-items:center;justify-content:space-between;paddi
 
 #dock{position:fixed;left:10px;right:10px;bottom:10px;height:74px;border-radius:calc(32px*var(--round,1));display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,1.15fr) minmax(0,1fr);gap:20px;align-items:center;padding:0 20px 0 14px;z-index:2}
 #dock{background-color:color-mix(in srgb,var(--bg),transparent 38%)}
-.lens:not(.lite) #dock{backdrop-filter:url(#lens) blur(7px) saturate(1.6)}
+.pod{display:contents}
+/* The filter takes the glare out of what is behind the text, so no tint goes on top. */
+:is([data-frame=glass],[data-frame=liquid]):not(.lite,.moving) :is(#dock,#menu).bent{backdrop-filter:var(--lens);background-color:transparent}
 #now{display:flex;align-items:center;gap:12px;min-width:0}
 #now>div:nth-child(2){min-width:0}
 #thumb .pic{width:52px;height:52px;border-radius:calc(8px*var(--round,1))}
@@ -665,7 +667,7 @@ dialog>input[type=search]{width:100%;margin-bottom:10px}
 [data-frame=aurora] .zen #big{position:relative;padding-top:34px}
 [data-frame=aurora] .zen #big b{font-size:clamp(30px,3.6vw,52px);font-weight:720;letter-spacing:-.04em;line-height:1.1;padding-bottom:.08em}
 /* Everything moves, on springs. Only transform and opacity change, which the graphics card does by itself. */
-[data-frame=aurora]{--spring:linear(0,.009,.035 2.1%,.141,.281 6.7%,.723 12.9%,.938 16.7%,1.017,1.077,1.121,1.149 24.3%,1.163,1.154 29.9%,1.017 43.1%,.991,.977 51%,.975 57.1%,.997 69.8%,1.003 76.9%,1)}
+:is([data-frame=aurora],[data-frame=liquid]){--spring:linear(0,.009,.035 2.1%,.141,.281 6.7%,.723 12.9%,.938 16.7%,1.017,1.077,1.121,1.149 24.3%,1.163,1.154 29.9%,1.017 43.1%,.991,.977 51%,.975 57.1%,.997 69.8%,1.003 76.9%,1)}
 [data-frame=aurora] h1{animation:lift .8s cubic-bezier(.2,.9,.25,1)}
 @keyframes lift{from{clip-path:inset(0 0 100%);translate:0 .7em}to{clip-path:inset(0 0 -10%)}}
 [data-frame=aurora] :is(nav,#dock,#places,#side,#panel) button svg,[data-frame=aurora] #places svg{transition:scale .6s var(--spring),rotate .6s var(--spring)}
@@ -674,8 +676,8 @@ dialog>input[type=search]{width:100%;margin-bottom:10px}
 [data-frame=aurora] button:active{scale:.88}
 [data-frame=aurora] :is(.track,.item) .pic{transition:scale .5s var(--spring),rotate .5s var(--spring)}
 [data-frame=aurora] :is(.track,.item):hover .pic{scale:1.08}
-[data-frame=aurora] #menu:popover-open{animation:pop .5s var(--spring);transform-origin:20% 0}
-[data-frame=aurora] dialog[open]{animation:pop .6s var(--spring)}
+:is([data-frame=aurora],[data-frame=liquid]) #menu:popover-open{animation:pop .5s var(--spring);transform-origin:20% 0}
+:is([data-frame=aurora],[data-frame=liquid]) dialog[open]{animation:pop .6s var(--spring)}
 @keyframes pop{from{opacity:0;scale:.8}}
 /* A new song slides in from the right. */
 [data-frame=aurora] #thumb .pic{animation:flip .9s var(--spring)}
@@ -783,8 +785,8 @@ dialog>input[type=search]{width:100%;margin-bottom:10px}
 [data-frame=aurora] #like.on::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--accent);opacity:0;pointer-events:none;animation:ring .7s ease-out}
 #silk{position:fixed;inset:auto 0 0;width:100%;height:50%;z-index:-1;pointer-events:none}
 .lite[data-frame=aurora] .line{filter:none}
-.lite[data-frame=aurora] *,.lite[data-frame=aurora] ::before,.lite[data-frame=aurora] ::after{animation:none!important}
-@media(prefers-reduced-motion:reduce){[data-frame=aurora] *,[data-frame=aurora] ::before,[data-frame=aurora] ::after{animation:none!important}}
+.lite[data-frame=liquid] *,.lite[data-frame=aurora] *,.lite[data-frame=aurora] ::before,.lite[data-frame=aurora] ::after{animation:none!important}
+@media(prefers-reduced-motion:reduce){[data-frame=liquid] *,[data-frame=aurora] *,[data-frame=aurora] ::before,[data-frame=aurora] ::after{animation:none!important}}
 
 /* ---- layout: rows that move sideways, panels sized by hand, search in the middle */
 .grid.row1{margin:-14px -10px -20px;padding:14px 2px 28px} /* room for shadows and lifted cards */
@@ -855,3 +857,66 @@ nav{position:relative}
 @media(max-width:1260px){html:not([data-layout=side]){nav .gap{min-width:20px}nav #q{min-width:84px}#update span,#brand b{display:none}}}
 @media(max-width:860px){html:not([data-layout=side]){#fwd{display:none}nav>a{padding:8px 9px}}}
 [data-frame=bevel] :is(#tip,#toast){background:#ffffe1;color:#000;border:1px solid #000}
+
+/* ---- liquid: clear lenses that float over the page. The page runs behind all of them, to the edges of the window. */
+@property --lit{syntax:"<angle>";inherits:true;initial-value:-120deg}
+[data-frame=liquid]{--hi:light-dark(#fff,#fffc);--rim:inset calc(cos(var(--lit))*-1.4px) calc(sin(var(--lit))*-1.4px) 1px -.5px var(--hi),inset calc(cos(var(--lit))*1.2px) calc(sin(var(--lit))*1.2px) 1px -.6px color-mix(in srgb,var(--hi),transparent 45%),inset 0 0 0 .5px light-dark(#fff9,#fff3),inset 0 0 14px -2px light-dark(#fff9,#ffffff26);--drop:0 10px 34px -10px light-dark(#0004,#000a),0 0 0 .5px light-dark(#0001,#0003)}
+[data-frame=liquid] :is(.glass,.pod,dialog){border:0;background:none;background-color:color-mix(in srgb,var(--bg),transparent 40%);box-shadow:var(--rim),var(--drop);backdrop-filter:blur(14px) saturate(1.7)}
+[data-frame=liquid]:not(.lite,.moving) :is(.glass,.pod).bent{background-color:transparent;backdrop-filter:var(--lens)}
+/* Nothing moves behind this one, so it needs no live blur. */
+[data-frame=liquid] #panel{backdrop-filter:none}
+[data-frame=liquid] body:not(.zen) #panel{background-color:color-mix(in srgb,var(--bg),transparent 60%)}
+[data-frame=liquid] dialog{background-color:color-mix(in srgb,var(--deep),transparent 26%)!important;backdrop-filter:blur(30px) saturate(1.8)}
+[data-frame=liquid] dialog::backdrop{background:#0005}
+[data-frame=liquid]:is(.lite,.moving) :is(.glass,.pod,dialog){backdrop-filter:none!important;background-color:var(--deep)!important}
+[data-frame=liquid] .pod{display:flex;border-radius:calc(99px*var(--round,1));flex:none}
+[data-frame=liquid] #window{margin-left:0}
+[data-frame=liquid] :is(#window button,.pod button){border-radius:calc(99px*var(--round,1))}
+[data-frame=liquid] #dock{border-radius:calc(37px*var(--round,1));padding:0 22px 0 16px}
+[data-frame=liquid] #thumb .pic{border-radius:calc(12px*var(--round,1))}
+[data-frame=liquid] body{--in:var(--side,276px)}
+@media(max-width:1120px){[data-frame=liquid] body{--in:min(var(--side,244px),244px)}}
+[data-frame=liquid] body.rail{--in:72px}
+.noside[data-frame=liquid] body.rail,.noside[data-frame=liquid] body{--in:-10px}
+@media(min-width:761px){
+[data-frame=liquid] nav{grid-area:1/1/2/-1;position:relative;z-index:3}
+[data-frame=liquid] #side{grid-area:2/1;z-index:1}
+[data-frame=liquid] #panel{grid-area:2/3}
+[data-frame=liquid] body:not(.zen) #page{grid-area:1/1/-1/3;margin:0 -4px -10px -10px;padding:54px 10px 100px calc(var(--in) + 26px)}
+.noside[data-frame=liquid] body:not(.zen) #page{grid-area:1/1/-1/2}
+.noside[data-frame=liquid] #panel{grid-area:2/2}
+/* What scrolls up melts away under the top bar. */
+[data-frame=liquid]:not(.lite,.moving) nav::before{content:"";position:absolute;inset:0 -10px -16px;z-index:-1;pointer-events:none;backdrop-filter:blur(9px);mask:linear-gradient(#000 45%,transparent)}
+[data-frame=liquid]:is(.lite,.moving) nav::before{content:"";position:absolute;inset:0 -10px;z-index:-1;background:var(--bg)}
+/* Rows slide under the sidebar, and a page's color reaches the corner. */
+[data-frame=liquid] #page .grid.row1{margin-left:calc(-26px - var(--in));padding-left:calc(var(--in) + 18px);scroll-padding-left:calc(var(--in) + 18px)}
+[data-frame=liquid] .hero:not(.wide)::before{inset:-54px -10px -120px calc(-26px - var(--in));border-radius:0}
+}
+[data-frame=liquid] :is(.solid,#play,.card .go){background:color-mix(in srgb,var(--accent),transparent 12%);box-shadow:var(--rim),0 6px 20px -8px var(--accent)}
+[data-frame=liquid] :is(.solid:hover:not(:disabled),#play:hover){background:var(--accent)}
+[data-frame=liquid] :is(.quiet,.bar .chip,.tiles .card,#verse a){box-shadow:var(--rim)}
+[data-frame=liquid] :is(.stick,.bar) :is(select,input){border-color:transparent;box-shadow:var(--rim)}
+/* A pressed button swells like a drop. */
+[data-frame=liquid] button{transition:scale .5s var(--spring),background .15s}
+[data-frame=liquid] button:active:not(:disabled){scale:1.1;background-color:color-mix(in srgb,var(--text),transparent 78%)}
+[data-frame=liquid] :is(.solid,#play):active:not(:disabled){background:color-mix(in srgb,var(--accent),#fff 25%)}
+/* The bar that stays while a list scrolls turns into a floating piece of glass. */
+@container scroll-state(stuck:top){[data-frame=liquid] .stick::before{inset:2px -6px;border-radius:calc(99px*var(--round,1));background:color-mix(in srgb,var(--bg),transparent 45%);backdrop-filter:blur(14px) saturate(1.7);box-shadow:var(--rim),var(--drop)}.lite[data-frame=liquid] .stick::before{background:var(--deep);backdrop-filter:none}}
+/* One drop of glass marks the choice, and flows to the next one. */
+@supports(anchor-scope:--pick){
+[data-frame=liquid] :is(#places,#kinds,#page [role=tablist]){position:relative;isolation:isolate;anchor-scope:--pick}
+[data-frame=liquid] :is(#kinds,#page [role=tablist]){gap:0;padding:3px;width:fit-content;border-radius:calc(17px*var(--round,1));background:light-dark(#0000000f,#ffffff12)}
+[data-frame=liquid] #side #kinds{margin:4px 8px 8px;flex-wrap:nowrap;width:auto}
+[data-frame=liquid] #kinds .chip{flex:1;padding:4px 2px}
+[data-frame=liquid] :is(#places a,#kinds .chip,[role=tablist] .chip){background:none;box-shadow:none;transition:color .2s}
+[data-frame=liquid] :is(#places a[aria-current],#kinds [aria-pressed=true],[role=tab][aria-selected=true]){anchor-name:--pick;color:var(--text)}
+[data-frame=liquid] :is(#places,#kinds,#page [role=tablist]):has([aria-current],[aria-pressed=true],[aria-selected=true])::before{content:"";position:absolute;z-index:-1;position-anchor:--pick;inset:anchor(top) anchor(right) anchor(bottom) anchor(left);border-radius:calc(14px*var(--round,1));background:light-dark(#fffb,#ffffff24);box-shadow:var(--rim),0 3px 10px -4px #0006;transition:inset .55s var(--spring)}
+}
+/* Knobs are white drops that turn to clear glass while you hold them. */
+[data-frame=liquid] input[type=range]:not(#bands *)::-webkit-slider-thumb{width:22px;border-radius:99px;transition:scale .4s var(--spring),background .15s}
+[data-frame=liquid] input[type=range]:not(#bands *):active::-webkit-slider-thumb{scale:1.55;background:#ffffff38;box-shadow:var(--rim),0 4px 12px -3px #0007}
+[data-frame=liquid] .switch{width:56px}
+[data-frame=liquid] .switch::before{width:32px;border-radius:99px;transition:translate .45s var(--spring),scale .4s var(--spring),background .15s}
+[data-frame=liquid] .switch:active::before{scale:1.25;background:#ffffff5c;box-shadow:var(--rim)}
+[data-frame=liquid] #toast,[data-frame=liquid] #tip{color:var(--text);background:color-mix(in srgb,var(--deep),transparent 30%);backdrop-filter:blur(18px) saturate(1.7);box-shadow:var(--rim),var(--drop)}
+[data-frame=liquid].lite :is(#toast,#tip){background:var(--deep);backdrop-filter:none}
