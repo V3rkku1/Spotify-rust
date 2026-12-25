@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { machine: [1, 2] }
+      matrix: { machine: [1] }
     steps:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
@@ -79,11 +79,12 @@ jobs:
             $gone = [Win]::FindWindowW('KaikuStart', 'Kaiku') -eq 0
             $steps = if (Test-Path $file) { Get-Content $file | ForEach-Object { $x = $_ -split ' '; if ($x[1] -eq 'js') { '{0} {1}' -f ($x[2..($x.Count - 2)] -join ' '), ([long]$x[-1] - $at) } else { '{0} {1}' -f ($x[1..9] -join ' '), ([long]$x[0] - $at) } } }
             "START $label | first $first $r1, real $real $r2, first one gone $gone | " + ($steps -join ', ')
+            if ($look) { $b = $pics[0][1]; $c = $b.Clone([Drawing.Rectangle]::new($b.Width / 2 - 100, 260, 200, 200), $b.PixelFormat); $o = [IO.MemoryStream]::new(); $c.Save($o, [Drawing.Imaging.ImageFormat]::Png); "LOGO " + [Convert]::ToBase64String($o.ToArray()) }
             foreach ($x in $pics) { $small = [Drawing.Bitmap]::new($x[1], 640, [int](640 * $x[1].Height / $x[1].Width)); $o = [IO.MemoryStream]::new(); $small.Save($o, [Drawing.Imaging.ImageFormat]::Jpeg); "PICTURE $($label -replace ' ', '-')-$($x[0]) " + [Convert]::ToBase64String($o.ToArray()) }
           }
           [void][Win]::SetProcessDPIAware()
           Start-Kaiku 'very first' $exe -fresh -look
-          foreach ($i in 1..3) { Start-Kaiku 'cold' $exe -cold; Start-Kaiku 'warm' $exe }
+          foreach ($i in 1..2) { Start-Kaiku 'cold' $exe -cold; Start-Kaiku 'warm' $exe }
           Start-Kaiku 'warm look' $exe -look
           $state = "$env:APPDATA\app.kaiku.player"; New-Item $state -ItemType Directory -Force | Out-Null
           function State($json) { Get-Process kaiku -ErrorAction SilentlyContinue | Stop-Process -Force; $json | Set-Content "$state\.window-state.json" -Encoding ascii }

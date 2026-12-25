@@ -30,7 +30,7 @@ mod imp {
                 Gdi::{BeginPaint, CreateSolidBrush, EndPaint, GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromRect, PAINTSTRUCT},
             },
             System::LibraryLoader::GetModuleHandleW,
-            UI::{HiDpi::{GetDpiForSystem, GetDpiForWindow}, WindowsAndMessaging::*},
+            UI::{HiDpi::{GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi}, WindowsAndMessaging::*},
         },
         core::{PCWSTR, w},
     };
@@ -63,23 +63,29 @@ mod imp {
         let _ = unsafe { DwmSetWindowAttribute(win, what, (&raw const to).cast::<c_void>(), 4) }; // Windows 10 knows no round corners
     }
 
-    /// Where the real window is about to open: at its last place if that screen is still there, else in the middle.
+    /// Where the real window is about to open: at its last place if that screen is still there, else around the middle.
     fn place(state: Option<([i32; 4], bool)>) -> RECT {
-        let scale = unsafe { GetDpiForSystem() } as i32;
-        let ([x, y, w, h], max) = state.unwrap_or(([i32::MIN / 2, 0, 1280 * scale / 96, 820 * scale / 96], false));
-        let at = RECT { left: x, top: y, right: x + w, bottom: y + h };
-        let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let known = unsafe { MonitorFromRect(&at, MONITOR_DEFAULTTONULL) };
-        unsafe { GetMonitorInfoW(if known.is_invalid() { MonitorFromRect(&at, MONITOR_DEFAULTTOPRIMARY) } else { known }, &mut m) }.ok().ok();
-        let s = m.rcWork;
-        match (max, known.is_invalid()) {
-            (true, _) => s,
-            (_, false) => at,
-            _ => {
-                let (w, h) = (w.min(s.right - s.left), h.min(s.bottom - s.top));
-                let (left, top) = (s.left + (s.right - s.left - w) / 2, s.top + (s.bottom - s.top - h) / 2);
-                RECT { left, top, right: left + w, bottom: top + h }
+        unsafe {
+            let dpi = GetDpiForSystem();
+            let at = state.map(|([x, y, w, h], _)| RECT { left: x, top: y, right: x + w, bottom: y + h });
+            let there = at.map(|r| MonitorFromRect(&r, MONITOR_DEFAULTTONULL)).filter(|m| !m.is_invalid());
+            let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let _ = GetMonitorInfoW(there.unwrap_or_else(|| MonitorFromRect(&RECT::default(), MONITOR_DEFAULTTOPRIMARY)), &mut m);
+            let s = m.rcWork;
+            if state.is_some_and(|s| s.1) {
+                return s;
             }
+            // The size in tauri.conf.json, in the middle. A remembered size keeps that corner.
+            let (w, h) = ((1280 * dpi as i32 / 96).min(s.right - s.left), (820 * dpi as i32 / 96).min(s.bottom - s.top));
+            let (left, top) = (s.left + (s.right - s.left - w) / 2, s.top + (s.bottom - s.top - h) / 2);
+            let r = match (at, there) {
+                (Some(r), Some(_)) => r,
+                (Some(r), None) => RECT { left, top, right: left + r.right - r.left, bottom: top + r.bottom - r.top },
+                _ => RECT { left, top, right: left + w, bottom: top + h },
+            };
+            // The real one has an invisible border to drag it by.
+            let edge = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+            RECT { left: r.left + edge, right: r.right + edge, ..r }
         }
     }
 
