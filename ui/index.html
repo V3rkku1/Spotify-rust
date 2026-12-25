@@ -16,7 +16,7 @@
   <input id="q" class="glass" type="search" placeholder="Search, or paste a Spotify link" aria-label="Search" list="hints" autocomplete="off"><datalist id="hints"></datalist>
   <a href="#/stats/short_term">Your stats</a>
   <span class="gap" data-tauri-drag-region></span>
-  <button id="update" class="solid" hidden></button>
+  <span id="offline" role="status" hidden>No internet</span><button id="update" class="solid" hidden></button>
   <button id="equalizer" aria-label="Equalizer"></button><button id="customize" aria-label="Customize"></button><button id="settings" aria-label="Settings"></button>
   <span id="window"><button id="min" aria-label="Minimize"></button><button id="max" aria-label="Maximize"></button><button id="close" aria-label="Close"></button></span>
 </nav>
@@ -53,4 +53,5 @@
 <div id="menu" class="glass" popover role="menu"></div>
 <dialog id="dlg" class="glass" data-tauri-drag-region></dialog>
 <div id="toast" role="status" popover="manual"></div>
+<div id="tip" role="tooltip" popover="manual"></div>
 <script type="module" src="app.js"></script>

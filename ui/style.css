@@ -332,7 +332,8 @@ dialog ul{margin:10px 0 0;padding-left:20px;display:grid;gap:6px}
 .tiles b{align-self:end}
 .tiles p{align-self:start}
 .tiles .go{right:8px;bottom:6px}
-#update{white-space:nowrap;flex:none}
+#update{white-space:pre;flex:none;gap:0}
+#upnext p.dim{padding:0 4px;font-size:13px}
 
 /* ---- themes */
 #cover,#fx{position:fixed;inset:0;z-index:-1;pointer-events:none}
@@ -836,3 +837,21 @@ nav{position:relative}
 [data-frame=paper] .hero.wide h1{font-size:72px}
 [data-frame=paper] .line{font-weight:400}
 [data-frame=paper] input[type=range]::-webkit-slider-runnable-track{height:2px}
+
+/* ---- help: tips on icon buttons, undo, no internet, menus one can scan */
+#tip{position:fixed;inset:auto;margin:0;border:0;padding:6px 11px;border-radius:calc(10px*var(--round,1));background:var(--text);color:var(--bg);font-size:12.5px;font-weight:600;pointer-events:none;max-width:260px}
+#tip kbd{margin-left:8px;padding:1px 6px;font-size:11.5px;background:color-mix(in srgb,currentColor,transparent 84%)}
+#toast button{pointer-events:auto;margin:-7px -10px -7px 8px;padding:7px 12px;font-weight:750;text-decoration:underline;text-underline-offset:3px;color:inherit}
+#toast button:hover{background:color-mix(in srgb,currentColor,transparent 86%)!important}
+#toast:not(.show) button{visibility:hidden}
+#offline{white-space:nowrap;flex:none;font-size:13px;font-weight:600;color:var(--dim);padding:6px 12px;border-radius:calc(99px*var(--round,1));background:var(--raise)}
+#offline:not([hidden])+#update{display:none} /* can't update now anyway */
+#menu .head{padding:7px 11px 5px;font-size:12px;font-weight:650;color:var(--dim)}
+#menu button{gap:11px}
+#menu svg{width:17px;height:17px;flex:none;color:var(--dim)}
+#menu button:is(:hover,:focus) svg{color:inherit}
+/* The window's own buttons must never be pushed off the edge. */
+@media(max-width:900px){nav .gap{min-width:20px!important}nav #q{min-width:84px}#update span,nav #brand b{display:none}#keep{display:none}}
+@media(max-width:1260px){html:not([data-layout=side]){nav .gap{min-width:20px}nav #q{min-width:84px}#update span,#brand b{display:none}}}
+@media(max-width:860px){html:not([data-layout=side]){#fwd{display:none}nav>a{padding:8px 9px}}}
+[data-frame=bevel] :is(#tip,#toast){background:#ffffe1;color:#000;border:1px solid #000}

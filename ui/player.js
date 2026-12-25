@@ -145,7 +145,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
 export async function loadQueue() {
   if (S.local) return send({ command: 'get_queue' })
   const q = await api('GET', '/me/player/queue')
-  S.queue = q.queue.map(norm)
+  S.queue = (q?.queue ?? []).map(norm) // no answer when nothing plays anywhere
 }
 
 export const devices = async () => (await api('GET', '/me/player/devices')).devices
@@ -265,7 +265,7 @@ export async function like() {
   if (!S.item) return
   const { uri } = S.item
   await write(S.liked ? 'DELETE' : 'PUT', `/me/library?uris=${encodeURIComponent(uri)}`)
-  toast(S.liked ? 'Saved to your library' : 'Removed from your library')
+  S.liked ? toast('Saved to your library') : toast('Removed from your library', () => write('PUT', `/me/library?uris=${encodeURIComponent(uri)}`))
 }
 addEventListener('saved', ({ detail: d }) => { if (d.uri === S.item?.uri) { S.liked = d.on; draw() } })
 let loud = 50
@@ -274,19 +274,19 @@ export const mute = () => { if (S.volume) { loud = S.volume; return volume(0, fa
 async function pickDevice(e) {
   const at = under(e.currentTarget)
   const all = await devices()
-  menu(at[0], at[1], [
-    ...all.map(d => [`${d.is_active ? '● ' : ''}${d.name}`, async () => {
+  menu(at, ['Play on',
+    ...all.map(d => [d.name, async () => {
       await api('PUT', '/me/player', { device_ids: [d.id], play: S.playing })
       S.device = d.name
       changed(); soon()
-    }]),
+    }, d.is_active ? 'check' : 'device']),
     all.length && '-',
-    ['Set up this computer…', () => dispatchEvent(new Event('setup'))],
+    ['Set up this computer…', () => dispatchEvent(new Event('setup')), 'gear'],
   ])
 }
 function sleep(e) {
   const set = (label, ms) => [label, () => { clearTimeout(sleepTimer); sleepAtEnd = !ms; if (ms) sleepTimer = setTimeout(() => { $('#sleep').classList.remove('on'); S.playing && act(pause)() }, ms); $('#sleep').classList.add('on'); toast(`Pausing: ${label.toLowerCase()}`) }]
-  menu(...under(e.currentTarget), [...[15, 30, 45, 60].map(m => set(`In ${m} minutes`, m * 60e3)), set('After this track'), '-', ['Turn off', () => { clearTimeout(sleepTimer); sleepAtEnd = false; $('#sleep').classList.remove('on') }]])
+  menu(under(e.currentTarget), ['Stop the music', ...[15, 30, 45, 60].map(m => set(`In ${m} minutes`, m * 60e3)), set('After this track'), ...$('#sleep').classList.contains('on') ? ['-', ['Turn the timer off', () => { clearTimeout(sleepTimer); sleepAtEnd = false; $('#sleep').classList.remove('on') }]] : []])
 }
 
 // ---- deck
@@ -320,16 +320,16 @@ export function draw() {
   $('#quality').textContent = S.local && q && q.tier !== 'unknown' ? { low: 'Low', normal: 'Normal', high: 'High', very_high: 'Very high', lossless: `Lossless${q.source_bit_depth ? ` ${q.source_bit_depth}-bit` : ''}` }[q.tier] ?? '' : ''
   put('#play', S.playing ? 'pause' : 'play', true); $('#play').ariaLabel = S.playing ? 'Pause' : 'Play'
   once('taskbar', !!S.playing, () => (document.body.classList.toggle('going', !!S.playing), invoke('taskbar_playing', { on: !!S.playing }).catch(() => {})))
-  put('#shuffle', 'shuffle', false, S.shuffle); $('#shuffle').ariaPressed = S.shuffle
-  put('#repeat', S.repeat === 'track' ? 'one' : 'repeat', false, S.repeat !== 'off'); $('#repeat').ariaLabel = `Repeat: ${S.repeat}`
+  put('#shuffle', 'shuffle', false, S.shuffle); $('#shuffle').ariaPressed = S.shuffle; $('#shuffle').ariaLabel = `Shuffle: ${S.shuffle ? 'on' : 'off'}`
+  put('#repeat', S.repeat === 'track' ? 'one' : 'repeat', false, S.repeat !== 'off'); $('#repeat').ariaLabel = `Repeat: ${{ off: 'off', context: 'all', track: 'this song' }[S.repeat]}`
   put('#like', 'heart', S.liked, S.liked); $('#like').ariaPressed = S.liked
   put('#mute', S.volume ? 'vol' : 'mute')
   if (!$('#vol').matches(':active')) $('#vol').value = S.volume
   $('#seek').max = t?.dur || 1
   const device = S.local ? 'This PC' : S.device ?? (coming() ? 'Starting…' : engine.paired ? 'This PC' : 'Choose a device')
-  once('device', device, () => $('#device').replaceChildren(icon('device'), h('span', null, device)))
+  once('device', device, () => { $('#device').ariaLabel = `Play on: ${device}`; $('#device').replaceChildren(icon('device'), h('span', null, device)) })
   const next = S.queue.slice(0, 8)
-  once('next', next.map(q => q.uri + q.name).join(), () => $('#upnext div').replaceChildren(...next.map((q, i) => h('.small.track', { onclick: act(() => play({ uris: S.queue.slice(i).map(x => x.uri) })) }, pic(q.images, 40), h('.cell', null, h('.name', null, q.name), h('p', null, q.artists.map(a => a.name).join(', ')))))))
+  once('next', next.map(q => q.uri + q.name).join(), () => $('#upnext div').replaceChildren(...!next.length ? [h('p.dim', null, 'Nothing yet. Right-click a song to add it to the queue.')] : next.map((q, i) => h('.small.track', { onclick: act(() => play({ uris: S.queue.slice(i).map(x => x.uri) })) }, pic(q.images, 40), h('.cell', null, h('.name', null, q.name), h('p', null, q.artists.map(a => a.name).join(', ')))))))
   tick()
 }
 const fill = r => (r.id === 'seek' ? r.parentNode : r).style.setProperty('--fill', r.value / r.max * 100 + '%')

@@ -1,4 +1,4 @@
-import { $, h, icon, toast, act, api, get, recall, write, forget, invoke, throttle, norm, pic, time, pick, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
+import { $, h, icon, toast, act, reason, api, get, recall, write, forget, invoke, throttle, norm, pic, time, pick, idOf, hrefOf, plural, menu, under, dialog, BASE } from './core.js'
 import { tint } from './glass.js'
 import { lyricsPage, lyricsCard } from './lyrics.js'
 import { DEFAULTS, clean, prefs, look, loadTheme, themePage, turnPage, fly, morph, morphs, gallery, everyday, slide, list, opt, group, flip, choose } from './theme.js'
@@ -21,6 +21,7 @@ async function saved(uris) {
   return out
 }
 const setSaved = (uri, on) => write(on ? 'PUT' : 'DELETE', `/me/library?uris=${enc(uri)}`)
+const unsaved = uri => toast('Removed from your library', () => setSaved(uri, true))
 /** Heart/follow button that shows and toggles saved state. `state` is a boolean or a promise of one. */
 function saveButton(uri, state, words) {
   let on = false
@@ -28,7 +29,7 @@ function saveButton(uri, state, words) {
   const draw = () => { b.replaceChildren(words ? words[+on] : icon('heart', on)); b.classList.toggle('on', on); b.ariaPressed = on }
   if (words) b.className = 'quiet'
   Promise.resolve(state).then(v => { on = !!v; draw() }, () => {})
-  b.onclick = act(async () => { await setSaved(uri, !on); toast(on ? 'Saved to your library' : 'Removed from your library') })
+  b.onclick = act(async () => { await setSaved(uri, !on); on ? toast('Saved to your library') : unsaved(uri) })
   draw()
   b.dataset.save = uri; b.show = v => { on = v; draw() }
   return b
@@ -62,15 +63,15 @@ async function addTo(uris) {
   dialog('Add to playlist', lists.length > 8 && h('input', { type: 'search', placeholder: 'Find a playlist', ariaLabel: 'Find a playlist', oninput: e => { for (const b of box.children) b.hidden = !b.textContent.toLowerCase().includes(e.target.value.toLowerCase()) } }), box)
 }
 const share = uri => [
-  ['Copy link', async () => { await navigator.clipboard.writeText(link(uri)); toast('Link copied') }],
-  ['Open in Spotify', () => invoke('open_spotify', { url: link(uri) })],
+  ['Copy link', async () => { await navigator.clipboard.writeText(link(uri)); toast('Link copied') }, 'link'],
+  ['Open in Spotify', () => invoke('open_spotify', { url: link(uri) }), 'open'],
 ]
 const trackMenu = (t, extra = []) => [
-  ['Add to queue', () => queueAdd(t.uri)],
-  /^spotify:(track|episode):/.test(t.uri) && ['Add to playlist…', () => addTo([t.uri])],
+  ['Add to queue', () => queueAdd(t.uri), 'sort'],
+  /^spotify:(track|episode):/.test(t.uri) && ['Add to playlist…', () => addTo([t.uri]), 'add'],
   ...extra, '-',
-  ...t.artists.slice(0, 3).filter(a => a.uri).map(a => [`Go to ${a.name}`, () => { location.hash = hrefOf(a.uri) }]),
-  t.album?.uri && [`Go to ${t.album.name}`, () => { location.hash = hrefOf(t.album.uri) }],
+  ...t.artists.slice(0, 3).filter(a => a.uri).map(a => [`Go to ${a.name}`, () => { location.hash = hrefOf(a.uri) }, 'person']),
+  t.album?.uri && [`Go to ${t.album.name}`, () => { location.hash = hrefOf(t.album.uri) }, 'orb'],
   ...share(t.uri),
 ]
 
@@ -81,6 +82,8 @@ const songRows = () => [...page.querySelectorAll('.track[data-uri]:not([hidden])
 const unpick = () => { page.querySelectorAll('.picked').forEach(r => r.classList.remove('picked')); showPicks() }
 const picks = h('.picks', { role: 'toolbar', ariaLabel: 'Selected songs' })
 const saveAll = async (uris, on) => { for (const some of chunks(uris, 40)) await setSaved(some.join(), on) }
+/** `remove` returns what puts them back. */
+const dropSongs = async (remove, uris) => { const undo = await remove(uris); toast('Removed', async () => { await undo(); route() }); route() }
 /** What can be done with the selected songs: [icon, label, action]. */
 function pickActions() {
   const all = picked().map(r => r.dataset.uri), uris = [...new Set(all.filter(u => SONG.test(u)))], remove = [...page.children].find(e => e.removeSongs)?.removeSongs
@@ -89,7 +92,7 @@ function pickActions() {
     ['sort', 'Add to queue', () => queueAdd(...all)],
     uris.length && ['add', 'Add to playlist…', () => addTo(uris)],
     uris.length && ['heart', 'Save', async () => { await saveAll(uris, true); toast(`Saved ${plural(uris.length, 'song')} to your library`) }],
-    remove && ['close', 'Remove…', () => dialog(`Remove ${plural(new Set(all).size, 'song')}?`, h('.bar', null, h('button.solid', { onclick: act(async () => { $('#dlg').close(); await remove([...new Set(all)]); toast('Removed'); route() }) }, 'Remove'), h('button.quiet', { onclick: () => $('#dlg').close() }, 'Keep')))],
+    remove && ['close', 'Remove…', () => dialog(`Remove ${plural(new Set(all).size, 'song')}?`, h('.bar', null, h('button.solid', { onclick: act(async () => { $('#dlg').close(); await dropSongs(remove, [...new Set(all)]) }) }, 'Remove'), h('button.quiet', { onclick: () => $('#dlg').close() }, 'Keep')))],
   ].filter(Boolean)
 }
 function showPicks() {
@@ -120,20 +123,20 @@ const SONG = /^spotify:(track|episode):/
 const barsOn = (el, on) => { el.classList.toggle('playing', on); const b = el.querySelector('.bars'); on ? b ?? el.querySelector('.num').append(h('.bars', null, h('i'), h('i'), h('i'))) : b?.remove() }
 function row(t, n, { onplay, extra, heart, album = true }) {
   const by = t.artists.length ? t.artists : t.album ? [t.album] : []
-  const more = (x, y) => menu(x, y, el.classList.contains('picked') && picked().length > 1 ? pickActions().map(([, label, fn]) => [label, fn])
-    : [...trackMenu(t, extra), '-', ['Select', () => { el.classList.add('picked'); anchor = el; showPicks() }]])
+  const more = at => menu(at, el.classList.contains('picked') && picked().length > 1 ? pickActions().map(([i, label, fn]) => [label, fn, i])
+    : [...trackMenu(t, extra), '-', ['Select', () => { el.classList.add('picked'); anchor = el; showPicks() }, 'check']])
   const go = act(onplay)
   const done = t.resume?.fully_played ? 1 : (t.resume?.resume_position_ms ?? 0) / t.dur
   const progress = done > 0 && h('i')
   if (progress) progress.style.width = done * 100 + '%'
-  const el = h('.track', { draggable: true, ondragstart: e => { dragged = el.classList.contains('picked') ? [...new Set(picked().map(r => r.dataset.uri))] : [t.uri]; e.dataTransfer.setData('text/plain', dragged.map(link).join('\n')) }, ondragend: () => { dragged = [] }, ondblclick: e => { if (!e.ctrlKey && !e.shiftKey && !e.metaKey) go() }, oncontextmenu: e => { e.preventDefault(); more(e.clientX, e.clientY) } },
+  const el = h('.track', { draggable: true, ondragstart: e => { dragged = el.classList.contains('picked') ? [...new Set(picked().map(r => r.dataset.uri))] : [t.uri]; e.dataTransfer.setData('text/plain', dragged.map(link).join('\n')) }, ondragend: () => { dragged = [] }, ondblclick: e => { if (!e.ctrlKey && !e.shiftKey && !e.metaKey) go() }, oncontextmenu: e => { e.preventDefault(); more([e.clientX, e.clientY]) } },
     h('button.num', { ariaLabel: `Play ${t.name}`, onclick: go }, h('span', null, n), icon('play', true)),
     pic(t.images, 42),
     h('.cell', null, h('.name.cell', { title: t.name }, t.name), h('p', null, t.explicit && h('span.e', { title: 'Explicit' }, 'E'), by.flatMap((a, i) => [i ? ', ' : '', h('a', { href: hrefOf(a.uri) }, a.name)])), progress && h('.bar100', null, progress)),
     h('.cell.album', null, album && t.album ? h('a', { href: hrefOf(t.album.uri) }, t.album.name) : t.date ?? ''),
     t.added && h('.cell.when', null, day(t.added.slice(0, 10))),
     heart ?? h('span'), h('span.len', null, time(t.dur)),
-    h('button', { ariaLabel: `More for ${t.name}`, onclick: e => more(...under(e.currentTarget)) }, icon('more')))
+    h('button', { ariaLabel: `More for ${t.name}`, onclick: e => more(under(e.currentTarget)) }, icon('more')))
   el.dataset.uri = t.uri; el.song = t; el.classList.toggle('dated', !!t.added)
   el.classList.toggle('off', !!t.off)
   if (t.uri === S.item?.uri) barsOn(el, true)
@@ -151,11 +154,12 @@ function subtitle(x) {
     default: return x.artists?.map(a => a.name).join(', ') ?? x.show?.name ?? ''
   }
 }
+const playMenu = x => [['Play', () => play({ context: x.uri }), 'play'], /^(playlist|album|artist)$/.test(x.type) && ['Shuffle', () => play({ context: x.uri, shuffle: true }), 'shuffle'], x.type + 's' in KINDS && pinItem(x)]
 function card(x) {
   const loose = x.type === 'track' || x.type === 'episode'
   const go = act(() => play(loose ? { uris: [x.uri] } : { context: x.uri }))
   const href = hrefOf(loose ? (x.album ?? x.show)?.uri : x.uri)
-  return h(x.type === 'artist' ? '.card.round' : '.card', { oncontextmenu: e => { e.preventDefault(); menu(e.clientX, e.clientY, loose ? trackMenu(norm(x)) : [['Play', go], ['Save to library', async () => { await setSaved(x.uri, true); toast('Saved to your library') }], ...share(x.uri)]) } },
+  return h(x.type === 'artist' ? '.card.round' : '.card', { oncontextmenu: e => { e.preventDefault(); menu([e.clientX, e.clientY], loose ? trackMenu(norm(x)) : [...playMenu(x), x.owner?.id !== me.id && ['Save to library', async () => { await setSaved(x.uri, true); toast('Saved to your library') }, 'heart'], '-', ...share(x.uri)]) } },
     h('a', { href }, pic(x.images ?? x.album?.images, 300), h('b', { title: x.name }, x.name), h('p', null, subtitle(x))),
     h('button.go', { ariaLabel: `Play ${x.name}`, onclick: go }, icon('play', true)))
 }
@@ -216,7 +220,7 @@ async function rows(tracks, start, opts) {
   return tracks.map((t, i) => row(t, start + i + 1, { ...opts, ...opts.each?.(t, start + i), heart: saveButton(t.uri, likes.then(l => l[i])) }))
 }
 function filter(list) {
-  return h('input', { type: 'search', placeholder: 'Filter', ariaLabel: 'Filter', oninput: act(async e => {
+  return h('input', { type: 'search', placeholder: 'Find in list', ariaLabel: 'Find in this list', oninput: act(async e => {
     const q = e.target.value.toLowerCase()
     if (q) await list.all()
     if (q !== e.target.value.toLowerCase()) return
@@ -400,7 +404,7 @@ const PAGES = {
         all.push(...t)
         return t.map((x, i) => row(x, n + i + 1, { onplay: () => list.sorted ? fromHere(list, x) : play({ uris: all.slice(n + i).map(y => y.uri), shuffle: false }), heart: saveButton(x.uri, true) }))
       })
-      list.removeSongs = uris => saveAll(uris, false)
+      list.removeSongs = async uris => { await saveAll(uris, false); return () => saveAll(uris.toReversed(), true) }
       extra = sorter(list)
     } else {
       const [, path, open = i => i] = TABS[tab]
@@ -460,7 +464,7 @@ const PAGES = {
       const all = items.map((i, k) => ({ t: i.item ?? i.track, at: n + k, added: i.added_at })).filter(x => x.t?.uri).map(({ t, ...x }) => ({ ...norm(t), ...x }))
       const nodes = await rows(all, n, { each: t => ({
         onplay: () => list.sorted ? fromHere(list, t) : play({ context: p.uri, offset: { position: t.at } }),
-        extra: mine ? [['Remove from this playlist', async () => { await list.removeSongs([t.uri]); toast('Removed'); route() }]] : [],
+        extra: mine ? [['Remove from this playlist', () => dropSongs(list.removeSongs, [t.uri]), 'close']] : [],
       }) })
       if (mine) nodes.forEach((el, k) => {
         const at = all[k].at
@@ -478,7 +482,14 @@ const PAGES = {
       })
       return nodes
     })
-    if (mine) list.removeSongs = async uris => { for (const some of chunks(uris, 100)) await write('DELETE', `/playlists/${id}/items`, { items: some.map(uri => ({ uri })) }) }
+    if (mine) list.removeSongs = async uris => {
+      // Spotify takes away every copy of a song. What goes, in runs of neighbours, to put them back where they were.
+      // shortcut: only songs loaded so far come back. Load the whole list first if copies far down in long lists matter.
+      const gone = [], known = [...list.querySelectorAll('.track')].map(r => r.song).filter(t => uris.includes(t.uri)).sort((a, b) => a.at - b.at)
+      for (const { at, uri } of known) { const r = gone.at(-1); r && r.at + r.uris.length === at && r.uris.length < 100 ? r.uris.push(uri) : gone.push({ at, uris: [uri] }) }
+      for (const some of chunks(uris, 100)) await write('DELETE', `/playlists/${id}/items`, { items: some.map(uri => ({ uri })) })
+      return async () => { for (const r of gone) await write('POST', `/playlists/${id}/items`, { uris: r.uris, position: r.at }) }
+    }
     return [hero(p, p.collaborative ? 'Collaborative playlist' : p.public ? 'Playlist' : 'Private playlist', [`By ${p.owner.display_name ?? p.owner.id}${count == null ? '' : ` · ${plural(count, 'track')}`}`, p.description && h('br'), about]),
       playButtons(p, [h('button.quiet', { ariaLabel: 'Smart shuffle: mixes in songs that fit', onclick: act(() => smartShuffle(songs)) }, icon('smart')), ...buttons, sorter(list), filter(list)], list), list]
   },
@@ -511,7 +522,7 @@ const PAGES = {
       if (shown === now) return
       shown = now
       box.replaceChildren(...S.item ? [h('h2', null, 'Now playing'), row(S.item, '', { onplay: toggle })] : [], h('h2', null, 'Up next'),
-        ...S.queue.length ? S.queue.map((t, i) => row(t, i + 1, { onplay: () => play({ uris: S.queue.slice(i).map(x => x.uri) }) })) : [empty('The queue is empty. Right-click a track to add it.')])
+        ...S.queue.length ? S.queue.map((t, i) => row(t, i + 1, { onplay: () => play({ uris: S.queue.slice(i).map(x => x.uri) }) })) : [empty('Nothing yet. Right-click a song and pick “Add to queue”.')])
     }
     draw()
     const on = () => box.isConnected || !box.dataset.shown ? draw() : removeEventListener('playing', on)
@@ -534,7 +545,7 @@ const PAGES = {
       ...await rows(t, 0, { each: (_, i) => ({ onplay: () => play({ uris: uris.slice(i) }) }) })]
   },
 }
-const moreButton = x => h('button.quiet', { ariaLabel: 'More', onclick: e => menu(...under(e.currentTarget), [x.type + 's' in KINDS && pinItem(x), ...share(x.uri)]) }, icon('more'))
+const moreButton = x => h('button.quiet', { ariaLabel: 'More', onclick: e => menu(under(e.currentTarget), [x.type + 's' in KINDS && pinItem(x), ...share(x.uri)]) }, icon('more'))
 function episodes(path, parent) {
   const all = []
   return pager(h('div'), path, r => r, (items, n) => {
@@ -586,7 +597,7 @@ function editPlaylist(p, then) {
     location.hash === `#/playlist/${id}` ? route() : location.hash = `#/playlist/${id}`
   })
   const remove = p?.id && h('button.quiet', { type: 'button', onclick: () => dialog(`Delete “${p.name}”?`, h('p', null, 'It disappears from your library on every device.'), h('.bar', null,
-    h('button.solid', { onclick: act(async () => { await setSaved(p.uri, false); $('#dlg').close(); location.hash = '#/library/playlists'; toast('Playlist deleted') }) }, 'Delete playlist'), h('button.quiet', { onclick: () => $('#dlg').close() }, 'Keep it'))) }, 'Delete…')
+    h('button.solid', { onclick: act(async () => { await setSaved(p.uri, false); $('#dlg').close(); location.hash = '#/library/playlists'; toast('Playlist deleted', () => setSaved(p.uri, true)) }) }, 'Delete playlist'), h('button.quiet', { onclick: () => $('#dlg').close() }, 'Keep it'))) }, 'Delete…')
   dialog(p?.id ? 'Edit playlist' : 'New playlist', h('form', { onsubmit: save }, h('label', null, 'Name', name), h('label', null, 'Description', about), h('label', null, 'Cover image', file), h('label.check', null, pub, 'Public'),
     h('.bar', null, h('button.solid', null, p?.id ? 'Save' : 'Create'), h('button.quiet', { type: 'button', onclick: () => $('#dlg').close() }, 'Cancel'), remove)))
 }
@@ -711,7 +722,7 @@ PAGES.settings = async to => {
     for (const b of tabs) b.ariaSelected = b.ariaPressed = !q && b.value === part
   } }), none = h('p.empty', { role: 'status' }, 'No setting with that name.')
   const button = (text, fn) => h('button.quiet', { onclick: act(fn) }, text)
-  const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the song': 'L', 'Add the song to a playlist': 'P', Equalizer: 'E', 'Select songs': 'Ctrl or Shift + click', 'Select every song': 'Ctrl + A', 'Full-screen player': 'F', Lyrics: 'Y', 'Shrink the library': 'Ctrl + B', 'Standard look': 'Ctrl + Shift + R', Search: 'Ctrl + K' }
+  const keys = { 'Play or pause': 'Space', 'Next or previous': 'Ctrl + → ←', 'Skip 10 seconds': 'Shift + → ←', Volume: 'Ctrl + ↑ ↓', Mute: 'M', 'Save the song': 'L', 'Add the song to a playlist': 'P', Equalizer: 'E', 'Select songs': 'Ctrl or Shift + click', 'Select every song': 'Ctrl + A', 'Full-screen player': 'F', Lyrics: 'Y', 'Shrink the library': 'Ctrl + B', 'Standard look': 'Ctrl + Shift + R', Search: 'Ctrl + K', 'Find in a list': 'Ctrl + F', 'See these shortcuts': '?' }
   eq = s.eq
   const presets = Object.keys(curves()), nameNow = curveName()
   const preset = choose({ ...!nameNow && { '': 'My own mix' }, ...Object.fromEntries(presets.map(n => [n, n])) }, nameNow ?? '', act(async n => { if (n) { await setEq({ on: true, gains: [...curves()[n]] }); power.checked = true } }), 'Preset')
@@ -721,7 +732,7 @@ PAGES.settings = async to => {
     group('sound', 'Sound',
       h('.opt', null, h('span', null, 'Sound on this computer', dot, state), h('span.bar', null, s.key && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),
       s.eq_ready && opt('Equalizer', s.exclusive ? 'No effect while exclusive audio output is on' : 'Pick a preset, or make your own', h('span.bar', null, preset, button('Adjust', equalizer), power)),
-      opt('Volume levelling', 'Plays every track at a similar loudness', choose({ auto: 'Keep current', off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' }, normalization, v => { normalization = v; options() })),
+      opt('Volume levelling', 'Plays every track at a similar loudness', choose({ auto: 'Don’t change', off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' }, normalization, v => { normalization = v; options() })),
       opt('Exclusive audio output', 'Other apps go silent while music plays. The equalizer has no effect', flip(exclusive, v => { exclusive = v; options() }))),
     group('look', 'Look', everyday()),
     group('layout', 'Layout', opt('Show the now playing panel', 'On the right in wide windows', flip(!document.body.classList.contains('solo'), on => panel(!on))), opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)),
@@ -832,10 +843,10 @@ function quick(el, name, fn) {
 const pins = () => JSON.parse(localStorage['pins ' + me.id] ?? '[]')
 function pinItem(x) {
   const old = pins(), on = old.some(p => p.uri === x.uri)
-  return [on ? 'Unpin' : 'Pin to the top', () => { localStorage['pins ' + me.id] = JSON.stringify(on ? old.filter(p => p.uri !== x.uri) : [...old, slim(x)]); toast(on ? 'Unpinned' : 'Pinned to the top of your library'); shelf() }]
+  return [on ? 'Unpin' : 'Pin to the top', () => { localStorage['pins ' + me.id] = JSON.stringify(on ? old.filter(p => p.uri !== x.uri) : [...old, slim(x)]); toast(on ? 'Unpinned' : 'Pinned to the top of your library'); shelf() }, 'pin']
 }
 const ORDERS = { '': 'Spotify’s order', recent: 'Recently played', az: 'A to Z' }
-const sortShelf = e => menu(...under(e.currentTarget), Object.entries(ORDERS).map(([k, t]) => [`${(localStorage.order ?? '') === k ? '● ' : ''}${t}`, () => { localStorage.order = k; shelf() }]))
+const sortShelf = e => menu(under(e.currentTarget), ['Sort your library', ...Object.entries(ORDERS).map(([k, t]) => [t, () => { localStorage.order = k; shelf() }, (localStorage.order ?? '') === k ? 'check' : 'none'])])
 async function shelf() {
   const mine = kind, [, path, open = i => i] = KINDS[mine]
   $('#kinds').replaceChildren(...Object.entries(KINDS).map(([k, v]) => h('button.chip', { ariaPressed: k === mine, onclick: () => { kind = k; shelf() } }, v[0])))
@@ -853,7 +864,7 @@ async function shelf() {
       ...[...top, ...items.filter(x => !pinned.has(x.uri))].map(x => {
         const el = h(x.type === 'artist' ? 'a.item.round' : 'a.item', { href: hrefOf(x.uri), title: x.name, ondblclick: act(() => play({ context: x.uri })) }, pic(x.images, 44), h('div', null, h('b', null, x.name), h('p', null, pinned.has(x.uri) && icon('pin'), subtitle(x))))
         el.dataset.uri = x.uri
-        el.oncontextmenu = e => menu(e.clientX, e.clientY, [['Play', () => play({ context: x.uri })], pinItem(x), '-', ...share(x.uri)])
+        el.oncontextmenu = e => menu([e.clientX, e.clientY], [...playMenu(x), x.owner?.id !== me.id && ['Remove from library', async () => { await setSaved(x.uri, false); unsaved(x.uri) }, 'close'], '-', ...share(x.uri)])
         quick(el, x.name, () => play({ context: x.uri }))
         if (x.type === 'playlist' && canEdit(x)) {
           el.ondragover = e => { if (dragged.length && dragged.every(u => SONG.test(u))) { e.preventDefault(); el.classList.add('drop') } }
@@ -889,7 +900,7 @@ async function route() {
   page.ariaBusy = 'true'
   const slow = setTimeout(() => swap(wait()), prefs.turn === 'fly' ? 600 : 180) // a placeholder would take the flying cover away
   let kids
-  try { kids = await (PAGES[name] ?? PAGES.home)(...args) } catch (e) { kids = [empty(e?.message ?? String(e), h('button.quiet', { onclick: route }, 'Try again'))] }
+  try { kids = await (PAGES[name] ?? PAGES.home)(...args) } catch (e) { kids = [empty(reason(e), h('button.quiet', { onclick: route }, 'Try again'))] }
   clearTimeout(slow)
   if (mine !== visit) return
   page.ariaBusy = null
@@ -930,17 +941,38 @@ $('#q').oninput = e => {
   }, e ? 350 : 0)
 }
 $('#q').onkeydown = e => { if (e.key === 'Enter') { keepSearch($('#q').value.trim()); $('#q').oninput() } }
-// Every icon button says what it does.
-addEventListener('pointerover', e => { const b = e.target.closest?.('button[aria-label]'); if (b) b.title = b.ariaLabel })
+// Every icon button says what it does, and its key. The browser's own tips are slow, and the keyboard never gets them.
+const KEYS = { play: 'Space', next: 'Ctrl + →', prev: 'Ctrl + ←', mute: 'M', like: 'L', keep: 'P', words: 'Y', zen: 'F', equalizer: 'E', fold: 'Ctrl + B' }, TIPPED = 'button[aria-label]:not(.go, .num), .rail #places a'
+let tipTimer, tipped, warm = 0
+function tipFor(b) {
+  clearTimeout(tipTimer)
+  const tip = $('#tip')
+  if (tip.matches(':popover-open')) { tip.hidePopover(); warm = Date.now() + 300 } // the next one comes at once
+  if (b) tipTimer = setTimeout(() => {
+    if (!b.checkVisibility()) return
+    tip.replaceChildren(b.ariaLabel, ...KEYS[b.id] ? [h('kbd', null, KEYS[b.id])] : [])
+    tip.showPopover()
+    const r = b.getBoundingClientRect(), y = r.bottom + 6
+    tip.style.left = Math.max(8, Math.min(r.left + (r.width - tip.offsetWidth) / 2, innerWidth - tip.offsetWidth - 8)) + 'px'
+    tip.style.top = (y + tip.offsetHeight + 8 < innerHeight ? y : r.top - tip.offsetHeight - 6) + 'px'
+  }, Date.now() < warm ? 0 : 400)
+}
+addEventListener('pointerover', e => { const b = e.target.closest?.(TIPPED); if (b !== tipped) tipFor(tipped = b) })
+addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) tipFor(e.target.closest(TIPPED)) })
+for (const type of ['pointerdown', 'keydown', 'wheel', 'blur']) addEventListener(type, () => tipFor(), { capture: true, passive: true })
+
+addEventListener('offline', () => { $('#offline').hidden = false })
+addEventListener('online', () => { $('#offline').hidden = true; if (page.querySelector('.empty button')) route() })
+$('#offline').hidden = navigator.onLine
 for (const [id, name, fn] of [['#back', 'back', () => history.back()], ['#fwd', 'fwd', () => history.forward()], ['#settings', 'gear', () => { location.hash = '#/settings' }], ['#equalizer', 'eq', act(equalizer)], ['#customize', 'brush', () => { location.hash = '#/theme' }], ['#fold', 'rail', () => fold(!document.body.classList.contains('rail'))], ['#hide', 'close', () => panel(true)], ['#zen', 'full', act(() => zen())], ['#add', 'add', () => editPlaylist()], ['#sort', 'sort', sortShelf], ['#keep', 'add', act(() => addTo([S.item.uri]))], ['#min', 'min', () => win.minimize()], ['#max', 'max', () => win.toggleMaximize()], ['#close', 'close', () => win.close()]]) { $(id).append(icon(name)); $(id).onclick = fn }
 
 addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey
-  if (ctrl && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#q').focus(); $('#q').select(); return }
+  if (ctrl && /^[kf]$/i.test(e.key)) { e.preventDefault(); const box = e.key.toLowerCase() === 'f' && ($('#dlg').open ? $('#dlg') : page).querySelector('input[type=search]') || $('#q'); box.focus(); box.select(); return }
   if ($('#dlg').open || e.target.closest('input, textarea, select, [popover]')) return
   if (e.key === ' ' && e.target.closest('button, a, summary')) return
   const key = (ctrl ? 'C' : '') + (e.shiftKey ? 'S' : '') + (e.key.length === 1 ? e.key.toLowerCase() : e.key)
-  const fn = { ' ': toggle, CArrowRight: () => skip('next'), CArrowLeft: () => skip('prev'), SArrowRight: () => seek(position() + 1e4), SArrowLeft: () => seek(position() - 1e4), CArrowUp: () => volume(S.volume + 5), CArrowDown: () => volume(S.volume - 5), f: () => zen(), y: () => $('#words').click(), Cb: () => fold(!document.body.classList.contains('rail')), Escape: () => picks.isConnected ? unpick() : zen(false), Ca: pickAll, m: mute, l: like, e: equalizer, p: () => S.item && addTo([S.item.uri]) }[key]
+  const fn = { ' ': toggle, CArrowRight: () => skip('next'), CArrowLeft: () => skip('prev'), SArrowRight: () => seek(position() + 1e4), SArrowLeft: () => seek(position() - 1e4), CArrowUp: () => volume(S.volume + 5), CArrowDown: () => volume(S.volume - 5), f: () => zen(), y: () => $('#words').click(), Cb: () => fold(!document.body.classList.contains('rail')), Escape: () => picks.isConnected ? unpick() : zen(false), Ca: pickAll, m: mute, 'S?': () => { location.hash = '#/settings/keys' }, l: like, e: equalizer, p: () => S.item && addTo([S.item.uri]) }[key]
   if (fn) { e.preventDefault(); act(fn)() }
 })
 
@@ -952,7 +984,7 @@ async function begin() {
   shelf()
   route()
 }
-$('#now').oncontextmenu = e => { if (S.item) menu(e.clientX, e.clientY, trackMenu(S.item)) }
+$('#now').oncontextmenu = e => { if (S.item) menu([e.clientX, e.clientY], trackMenu(S.item)) }
 // Behave like an app, not a web page: no browser menu, no reload keys.
 addEventListener('contextmenu', e => { if (!e.target.closest('input, textarea')) e.preventDefault() })
 addEventListener('keydown', e => { if (e.key === 'F5' || (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') e.preventDefault() })
@@ -1006,7 +1038,7 @@ $('#view').onclick = () => panel(!document.body.classList.contains('solo'))
 // ---- updates
 async function lookForUpdate(loud) {
   const v = await invoke('update_check')
-  if (v) { $('#update').textContent = `Update to ${v}`; $('#update').hidden = false }
+  if (v) { $('#update').replaceChildren('Update', h('span', null, ` to ${v}`)); $('#update').hidden = false }
   if (loud) toast(v ? `Version ${v} is ready` : 'You have the newest version')
 }
 $('#update').onclick = async () => {
@@ -1019,7 +1051,8 @@ const quietly = () => lookForUpdate().catch(() => {}) // offline or no release y
 quietly()
 setInterval(quietly, 6 * 3600e3)
 
-$('#places').append(...[['home', '#/home', 'Home'], ['orb', '#/dj', 'DJ'], ['bell', '#/new', 'What’s new'], ['stats', '#/stats/short_term', 'Your stats'], ['heart', '#/library/tracks', 'Liked songs']].map(([i, href, t]) => h('a.to-' + i, { href, title: t }, icon(i), h('span', null, t))))
+$('#places').append(...[['home', '#/home', 'Home'], ['search', '#/search', 'Search'], ['orb', '#/dj', 'DJ'], ['bell', '#/new', 'What’s new'], ['stats', '#/stats/short_term', 'Your stats'], ['heart', '#/library/tracks', 'Liked songs']].map(([i, href, t]) => h('a.to-' + i, { href, ariaLabel: t }, icon(i), h('span', null, t))))
+$('#places .to-search').onclick = e => { e.preventDefault(); $('#q').value = ''; $('#q').focus(); location.hash = '#/search' }
 look({})
 lyricsCard($('#verse'))
 invoke('ready_to_show')

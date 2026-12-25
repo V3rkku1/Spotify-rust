@@ -19,8 +19,10 @@ export function h(tag, props, ...kids) {
 }
 
 const PATHS = {
+  none: '',
   keys: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M18 10h.01M8 14h8',
-  smart: 'M3 7h3c5 0 7 10 12 10h3M3 17h3c2 0 3.500-2 5-4.500M18 14l3 3-3 3M17 3l1.200 2.800L21 7l-2.800 1.200L17 11l-1.200-2.800L13 7l2.800-1.200z', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4', sort: 'M4 7h16M4 12h10M4 17h5', pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
+  smart: 'M10 5l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM18 3l.9 2.600 2.600.9-2.600.9L18 10l-.9-2.600-2.600-.9 2.600-.9z', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.500 4.500', person: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 20c.500-4 4-5.500 8-5.500s7.500 1.500 8 5.500',
+  link: 'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1', open: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', check: 'M5 12.500l5 5L19.500 7', bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4', sort: 'M4 7h16M4 12h10M4 17h5', pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
   play: 'M8 5v14l11-7z', pause: 'M7 5h3v14H7zM14 5h3v14h-3z', next: 'M5 5l10 7-10 7zM19 5v14', prev: 'M19 5L9 12l10 7zM5 5v14',
   shuffle: 'M3 7h3c5 0 7 10 12 10h3M3 17h3c2 0 3.500-2 5-4.500M14 9c1-1.300 2.300-2 4-2h3M18 4l3 3-3 3M18 14l3 3-3 3',
   repeat: 'M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3', one: 'M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3M11 10.500l1.500-1v5',
@@ -40,20 +42,23 @@ export function icon(name, fill) {
   return s
 }
 
+/** What to tell the person. A TypeError is a mistake in Kaiku and would mean nothing to them. */
+export const reason = e => e instanceof TypeError ? (console.error(e), 'Something went wrong. Try again.') : e?.message ?? String(e)
 let hide
-export function toast(text) {
+/** `undo`: takes back what the message is about, while it shows. */
+export function toast(text, undo) {
   // Popovers opened last are on top, so messages show above an open dialog too.
   if ($('#toast').matches(':popover-open')) $('#toast').hidePopover()
-  $('#toast').textContent = text
+  $('#toast').replaceChildren(text, ...undo ? [h('button', { onclick: () => { $('#toast').classList.remove('show'); act(undo)() } }, 'Undo')] : [])
   $('#toast').showPopover()
   dispatchEvent(new Event('toast'))
   $('#toast').classList.add('show')
   clearTimeout(hide)
-  hide = setTimeout(() => $('#toast').classList.remove('show'), 4000)
+  hide = setTimeout(() => $('#toast').classList.remove('show'), undo ? 9000 : 4000)
 }
 /** Run a user action; failures become a toast. */
 export const act = fn => async (...a) => {
-  try { return await fn(...a) } catch (e) { toast(e?.message ?? String(e)) }
+  try { return await fn(...a) } catch (e) { toast(reason(e)) }
 }
 
 /** Calls fn at most every `ms`, always ending with the newest arguments. */
@@ -69,6 +74,7 @@ export async function api(method, path, body, jpeg) {
     return await invoke('api', { method, path, body: body ?? null, jpeg: jpeg ?? null })
   } catch (e) {
     if (e?.status === 401) dispatchEvent(new Event('signedout'))
+    if (/^Can't reach/.test(e?.message)) throw { ...e, message: navigator.onLine ? 'Can’t reach Spotify right now. Try again in a moment.' : 'No internet connection.' }
     throw e
   }
 }
@@ -141,12 +147,15 @@ export function norm(t) {
   }
 }
 
-export function menu(x, y, items) {
+/** Each item: [label, action, icon], '-' for a line, or any other text for a heading. */
+export function menu([x, y, above], items) {
   const m = $('#menu')
-  m.replaceChildren(...items.filter(Boolean).map(i => i === '-' ? h('hr') : h('button', { role: 'menuitem', onclick: () => { m.hidePopover(); act(i[1])() } }, i[0])))
+  m.replaceChildren(...items.filter(Boolean).map(i => i === '-' ? h('hr') : typeof i === 'string' ? h('.head', { role: 'presentation' }, i) : h('button', { role: 'menuitem', onclick: () => { m.hidePopover(); act(i[1])() } }, i[2] && icon(i[2], i[2] === 'play'), i[0])))
   if (m.matches(':popover-open')) m.hidePopover()
   m.showPopover()
   m.style.left = Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8)) + 'px'
+  // Without room under a button it opens above it, so the button stays in sight.
+  if (above && y + m.offsetHeight + 8 > innerHeight) y = above - m.offsetHeight
   m.style.top = Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8)) + 'px'
   m.querySelector('button')?.focus()
 }
@@ -158,7 +167,7 @@ $('#menu').onkeydown = e => {
   const b = [...$('#menu').querySelectorAll('button')]
   b.at((b.indexOf(document.activeElement) + step) % b.length).focus()
 }
-export const under = el => { const r = el.getBoundingClientRect(); return [r.left, r.bottom + 4] }
+export const under = el => { const r = el.getBoundingClientRect(); return [r.left, r.bottom + 4, r.top - 4] }
 
 export function dialog(title, ...kids) {
   const d = $('#dlg')

@@ -7,7 +7,7 @@ import { EVENTS, setSounds, ownSounds, sound } from './sound.js'
 
 /** What can be hidden: [name, what CSS to hide]. Settings always stays reachable. */
 const PARTS = {
-  Sidebar: { dj: ['DJ', '#places .to-orb,nav>a[href="#/dj"]'], news: ['What’s new', '#places .to-bell,nav>a[href="#/new"]'], stats: ['Your stats', '#places .to-stats,nav>a[href^="#/stats"]'], liked: ['Liked songs', '#places .to-heart,#shelf .liked'], kinds: ['Library filters', '#kinds'], side: ['Whole sidebar', '#side'] },
+  Sidebar: { find: ['Search', '#places .to-search'], dj: ['DJ', '#places .to-orb,nav>a[href="#/dj"]'], news: ['What’s new', '#places .to-bell,nav>a[href="#/new"]'], stats: ['Your stats', '#places .to-stats,nav>a[href^="#/stats"]'], liked: ['Liked songs', '#places .to-heart,#shelf .liked'], kinds: ['Library filters', '#kinds'], side: ['Whole sidebar', '#side'] },
   'Top bar': { logo: ['Name and logo', '#brand'], arrows: ['Back and forward', '#back,#fwd'], eq: ['Equalizer', '#equalizer'], brush: ['Theme maker', '#customize'] },
   Player: { heart: ['Save', '#like'], order: ['Shuffle and repeat', '#shuffle,#repeat'], times: ['Song times', '#pos,#dur'], device: ['Devices', '#device'], lyrics: ['Lyrics', '#words'], sleep: ['Sleep timer', '#sleep'], vol: ['Volume', '#mute,#vol'], view: ['Now playing button', '#view'], mini: ['Mini player', '#mini'] },
   'Now playing panel': { quality: ['Sound quality', '#quality'], names: ['Title under the cover', '#panel:not(.zen *) #big'], verse: ['Lyrics', '#verse'], next: ['Up next', '#upnext'] },

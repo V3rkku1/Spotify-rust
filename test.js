@@ -381,6 +381,30 @@ function fake() {
     await q.clock.runFor(4 * 60e3); assert(!await q.isVisible('#clock')); await q.clock.runFor(80e3); await q.waitForSelector('.rest.zen #clock'); assert(await q.isHidden('#dock') && await q.isVisible('#art'))
     await q.mouse.move(200, 200); await q.waitForSelector('body:not(.rest):not(.zen)'); assert(await q.isVisible('#dock') && await q.isVisible('.card')); await q.close()
   })
+  await test('help: tips with keys, search in the sidebar, Ctrl+F, shortcuts, no internet', async () => {
+    const q = await open(); await q.waitForSelector('.card')
+    await q.hover('#words'); await q.waitForSelector('#tip:popover-open >> text=LyricsY'); await q.hover('#mini'); await q.waitForSelector('#tip >> text=Mini player'); const box = await q.locator('#tip').boundingBox(); assert(box.y + box.height < 760 && box.x + box.width <= 1280)
+    await q.mouse.down(); await q.waitForSelector('#tip', { state: 'hidden' }); await q.mouse.move(600, 300); await q.mouse.up()
+    await q.click('#places >> text=Search'); await q.waitForSelector('text=Browse by genre'); assert.equal(await q.evaluate(() => document.activeElement.id), 'q'); assert.equal(await q.locator('#places a[aria-current]').textContent(), 'Search')
+    await go(q, '#/playlist/p1', '#page .track'); await q.focus('#page'); await q.keyboard.press('Control+f'); assert.equal(await q.evaluate(() => document.activeElement.ariaLabel), 'Find in this list')
+    await q.focus('#page'); await q.keyboard.press('Shift+?'); await q.waitForSelector('#set-keys:not([hidden]) >> text=Find in a list')
+    await q.context().setOffline(true); await q.waitForSelector('#offline:not([hidden])'); await q.context().setOffline(false); await q.waitForSelector('#offline', { state: 'hidden' }); await q.close()
+  })
+  await test('undo: removed songs go back where they were, and a removed heart returns', async () => {
+    const q = await open(); await q.waitForSelector('.card'); await go(q, '#/playlist/p0', '#page .track')
+    const at = i => q.locator('#page .track').nth(i).locator('.len'); await at(2).click({ modifiers: ['Control'] }); await at(3).click({ modifiers: ['Control'] }); await at(6).click({ modifiers: ['Control'] })
+    await q.click('.picks [aria-label="Remove…"]'); await q.click('#dlg .solid'); await q.click('#toast >> text=Undo'); await q.waitForFunction(() => calls.filter(c => c[1]?.method === 'POST' && c[1].path.includes('/items')).length === 2)
+    assert.deepEqual(await q.evaluate(() => calls.filter(c => c[1]?.method === 'POST' && c[1].path.includes('/items')).map(c => c[1].body)), [{ uris: ['spotify:track:t2', 'spotify:track:t3'], position: 2 }, { uris: ['spotify:track:t6'], position: 6 }])
+    await go(q, '#/library/tracks', '#page .track'); await q.click('#page .track >> nth=0 >> [aria-label=Save]'); await q.waitForSelector('#page .track >> nth=0 >> [aria-label=Save]:not(.on)'); await q.click('#toast >> text=Undo'); await q.waitForSelector('#page .track >> nth=0 >> [aria-label=Save].on'); await q.close()
+  })
+  await test('window: its close button stays in view at every width', async () => {
+    const q = await open(); await q.waitForSelector('#update:not([hidden])')
+    for (const layout of ['side', 'top']) for (const width of [761, 800, 861, 901, 1001, 1121, 1261]) {
+      await q.setViewportSize({ width, height: 700 }); await q.evaluate(l => { document.documentElement.dataset.layout = l; document.querySelector('#offline').hidden = false }, layout)
+      const b = await q.locator('#close').boundingBox(); assert(b.x + b.width <= width, `${layout} ${width}: ${b.x + b.width - width} past the edge`)
+    }
+    await q.close()
+  })
   await test('gaming mode: a switch, no effects during a game, keys from inside it', async () => {
     const q = await open(); await go(q, '#/theme/themes', '.looks'); await q.click('.looks >> text=Aurora'); await q.waitForSelector('#sky:not([hidden])')
     await go(q, '#/settings', '[role=tab]'); await q.click('[role=tab] >> text=App'); await q.check('.opt:has-text("Gaming mode") input'); assert.deepEqual(await last(q, 'set_game'), ['set_game', { on: true }])
@@ -498,7 +522,7 @@ function fake() {
     await p.evaluate(() => fire('player', { type: 'queue_changed', upcoming: [1, 2, 3].map(i => ({ item: entity(i), source: 'context' })) })); if (await p.isHidden('#panel')) await p.click('#view'); await p.locator('#upnext .track').nth(1).click()
     await p.waitForFunction(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))?.[1].body?.uris?.length === 2)
     await p.click('#sleep'); await p.click('#menu >> text=After this track'); assert(await p.locator('#sleep.on').count()); await playing(9); await p.waitForSelector('#sleep:not(.on)')
-    await p.hover('#equalizer'); assert.equal(await p.getAttribute('#equalizer', 'title'), 'Equalizer')
+    await p.hover('#equalizer'); await p.waitForSelector('#tip:popover-open >> text=EqualizerE')
     const n = await p.evaluate(() => { document.querySelector('#q').focus(); return calls.length }); await p.keyboard.type('pine'); await p.keyboard.press('Enter'); await p.waitForFunction(() => location.hash.endsWith('/pine'), null, { timeout: 300 })
     await go(p, '#/home', '.card'); assert.equal(await p.inputValue('#q'), '')
   })
