@@ -1079,9 +1079,7 @@ $('#places').append(...[['home', '#/home', 'Home'], ['search', '#/search', 'Sear
 $('#places .to-search').onclick = e => { e.preventDefault(); $('#q').value = ''; $('#q').focus(); location.hash = '#/search' }
 look({})
 lyricsCard($('#verse'))
-const dot = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
-dot.fillStyle = getComputedStyle(document.body).backgroundColor; dot.fillRect(0, 0, 1, 1)
-invoke('ready_to_show', { back: [...dot.getImageData(0, 0, 1, 1).data].slice(0, 3) }).finally(() => document.documentElement.classList.add('go')) // the opening waits until it can be seen
+invoke('ready_to_show').finally(() => document.documentElement.classList.add('go')) // the opening waits until it can be seen
 loadTheme().catch(() => {}) // a theme without its files still works
 const st = await invoke('status')
 rememberVolume(st.volume)

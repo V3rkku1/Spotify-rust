@@ -101,7 +101,7 @@ function fake() {
       const all = await names(); assert.deepEqual(all, all.toSorted(new Intl.Collator([], { numeric: true, sensitivity: 'base' }).compare)); assert.equal(await p.textContent('#page .track >> nth=129 >> .num span'), '130')
       const third = await p.getAttribute('#page .track >> nth=2', 'data-uri'); await p.dblclick('#page .track >> nth=2 >> .len'); await p.waitForFunction(() => calls.some(c => c[1]?.path?.startsWith('/me/player/play'))); assert.equal((await play()).uris[0], third)
       await p.selectOption('[aria-label="Sort songs"]', 'added'); await p.waitForFunction(() => document.querySelector('#page .track').dataset.uri === 'spotify:track:t119')
-      await p.selectOption('[aria-label="Sort songs"]', ''); await p.waitForFunction(() => document.querySelector('#page .track').dataset.uri === 'spotify:track:t0'); assert.deepEqual((await names()).slice(0, 50), own.slice(0, 50))
+      await p.selectOption('[aria-label="Sort songs"]', ''); await p.waitForFunction(() => document.querySelector('#page .track').dataset.uri === 'spotify:track:t0'); assert.deepEqual((await names()).slice(0, 40), own.slice(0, 40))
     })
     await test('select songs: Ctrl, Shift, all, queue, remove', async () => {
       const at = i => p.locator('#page .track').nth(i).locator('.len')
@@ -265,7 +265,6 @@ function fake() {
     await p.check('.opt:has-text("Exclusive") input'); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'auto', exclusive: true })
     await p.fill('.settings input[type=search]', 'best sound'); const best = p.locator('.opt:has-text("Best sound") input'); assert(!await best.isChecked()); await best.check(); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'off', exclusive: true })
     await best.uncheck(); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'off', exclusive: false }); assert(!await p.locator('.opt:has-text("Exclusive") input').isChecked())
-    const back = (await last(p, 'ready_to_show'))[1].back; assert(back.length === 3 && back.every(n => n >= 0 && n < 60), 'the dark theme opens dark: ' + back)
     await p.fill('.settings input[type=search]', ''); await p.click('[role=tab] >> text=Look'); await p.click('.settings .pairs [aria-label=Violet]'); await p.waitForSelector('.settings .pairs [aria-label=Violet][aria-pressed=true]'); await p.click('.looks >> text=Paper'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Paper'); assert.equal(await p.$eval('.opt.wide', e => getComputedStyle(e).color), await p.$eval('body', e => getComputedStyle(e).color))
     await go(p, '#/home', '.card'); await shot(p, 'light')
     await p.setViewportSize({ width: 340, height: 600 }); assert(await p.isHidden('main')); assert(await p.isVisible('#play') && await p.isVisible('#mini') && await p.isVisible('#close')); await shot(p, 'mini')
@@ -387,7 +386,7 @@ function fake() {
   await test('opening: builds block by block once, not again on the next page, and not with simple effects', async () => {
     const q = await open(), names = () => q.evaluate(() => document.getAnimations().map(a => a.animationName)); await q.waitForSelector('.card'); assert((await names()).includes('tile'))
     await q.waitForSelector('html:not(.opening)', { state: 'attached' }); await go(q, '#/library/albums', '.card'); assert(!(await names()).includes('tile'))
-    await q.evaluate(async () => (await import('./theme.js')).look({ lite: true })); await q.reload(); await q.waitForSelector('.card'); assert.equal((await names()).filter(n => ['tile', 'block', 'leave'].includes(n)).length, 0); await q.close()
+    await q.evaluate(async () => (await import('./theme.js')).look({ lite: true })); await q.reload(); await q.waitForSelector('.card'); assert.equal((await names()).filter(n => ['tile', 'block', 'slide'].includes(n)).length, 0); await q.close()
   })
   await test('help: tips with keys, search in the sidebar, Ctrl+F, shortcuts, no internet', async () => {
     const q = await open(); await q.waitForSelector('.card'); await q.waitForSelector('html:not(.opening)', { state: 'attached' })

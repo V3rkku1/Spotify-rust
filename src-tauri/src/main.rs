@@ -4,7 +4,6 @@ mod eq;
 mod game;
 mod lyrics;
 mod soloist;
-mod splash;
 mod spotify;
 mod stand_in;
 mod taskbar;
@@ -143,12 +142,9 @@ fn set_eq(p: State<'_, Soloist>, cfg: State<'_, Config>, eq: eq::Eq, save: bool)
     if save { cfg.change(|s| s.eq = p.eq.get()).map(drop) } else { Ok(()) }
 }
 
-/// The window stays hidden until the page is drawn, or it opens as a white box. `back` is the page's color, for the next start.
+/// The window stays hidden until the page is drawn, or it opens as a white box.
 #[tauri::command]
-fn ready_to_show(app: AppHandle, cfg: State<'_, Config>, back: [u8; 3]) {
-    if cfg.get().back != back {
-        let _ = cfg.change(|s| s.back = back);
-    }
+fn ready_to_show(app: AppHandle) {
     if quiet() { awake(&app, false) } else { show(&app) }
 }
 
@@ -301,10 +297,6 @@ fn show(app: &AppHandle) {
     SHOWN.store(true, Ordering::Relaxed);
     awake(app, true);
     if let Some(w) = app.get_webview_window("main") {
-        #[cfg(windows)]
-        if let Ok(h) = w.hwnd() {
-            splash::end(h.0 as isize);
-        }
         let _ = w.show().and_then(|_| w.unminimize()).and_then(|_| w.set_focus());
     }
 }
@@ -418,10 +410,6 @@ fn main() {
             std::fs::create_dir_all(&dir)?;
             let file = dir.join("settings.json");
             let now: Settings = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-            #[cfg(windows)]
-            if !quiet() {
-                splash::start(app.path().app_config_dir().and_then(|d| Ok(std::fs::read(d.join(tauri_plugin_window_state::DEFAULT_FILENAME))?)).ok(), now.back);
-            }
             let eq = now.eq;
             // Again at every start, because Spotify's updates can make its shortcuts anew.
             if now.stand_in {
