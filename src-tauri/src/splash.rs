@@ -44,9 +44,10 @@ mod imp {
                 WM_PAINT => {
                     let (mut p, mut r) = (PAINTSTRUCT::default(), RECT::default());
                     let dc = BeginPaint(win, &mut p);
-                    let size = 96 * GetDpiForWindow(win) as i32 / 96;
+                    // Sizes the icon file has. Windows scales others badly.
+                    let size = match GetDpiForWindow(win) { ..120 => 96, 120..168 => 144, _ => 192 };
                     let _ = GetClientRect(win, &mut r);
-                    if let Ok(icon) = GetModuleHandleW(None).and_then(|m| LoadImageW(Some(m.into()), ICON, IMAGE_ICON, 256, 256, LR_SHARED)) {
+                    if let Ok(icon) = GetModuleHandleW(None).and_then(|m| LoadImageW(Some(m.into()), ICON, IMAGE_ICON, size, size, LR_SHARED)) {
                         let _ = DrawIconEx(dc, (r.right - size) / 2, (r.bottom - size) / 2, HICON(icon.0), size, size, 0, None, DI_NORMAL);
                     }
                     let _ = EndPaint(win, &p);

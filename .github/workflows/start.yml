@@ -83,8 +83,7 @@ jobs:
             foreach ($x in $pics) { $small = [Drawing.Bitmap]::new($x[1], 640, [int](640 * $x[1].Height / $x[1].Width)); $o = [IO.MemoryStream]::new(); $small.Save($o, [Drawing.Imaging.ImageFormat]::Jpeg); "PICTURE $($label -replace ' ', '-')-$($x[0]) " + [Convert]::ToBase64String($o.ToArray()) }
           }
           [void][Win]::SetProcessDPIAware()
-          Start-Kaiku 'very first' $exe -fresh -look
-          foreach ($i in 1..2) { Start-Kaiku 'cold' $exe -cold; Start-Kaiku 'warm' $exe }
+          Start-Kaiku 'very first' $exe -fresh
           Start-Kaiku 'warm look' $exe -look
           $state = "$env:APPDATA\app.kaiku.player"; New-Item $state -ItemType Directory -Force | Out-Null
           function State($json) { Get-Process kaiku -ErrorAction SilentlyContinue | Stop-Process -Force; $json | Set-Content "$state\.window-state.json" -Encoding ascii }

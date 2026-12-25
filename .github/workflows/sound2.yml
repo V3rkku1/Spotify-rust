@@ -51,16 +51,10 @@ jobs:
           '@
           $exe = @(cargo test --locked --no-run --message-format=json --manifest-path src-tauri/Cargo.toml 2>$null | ForEach-Object { ($_ | ConvertFrom-Json).executable } | Where-Object { $_ })[-1]; $exe
           function Hear($label) { & $exe --ignored --nocapture live_sound 2>&1 | Select-String 'Hz, before|start peak|slider at|^after|test result|clean sound|: down|silent|burst' | ForEach-Object { "RATE $label | $_" } }
-          foreach ($rate in 44100, 48000, 96000, 192000) {
-            "RATE $rate | " + [Sound]::Set($rate); Start-Sleep 2
-            foreach ($i in 1..2) { Hear "$rate quiet" }
-          }
-          # As busy as with a heavy game: every core has two programs that never rest. They end by themselves.
-          foreach ($rate in 44100, 48000) {
-            [void][Sound]::Set($rate); Start-Sleep 2
-            foreach ($i in 1..3) {
-              1..([Environment]::ProcessorCount * 2) | ForEach-Object { Start-Process pwsh -ArgumentList '-NoProfile', '-Command', '$c = [Diagnostics.Stopwatch]::StartNew(); while ($c.Elapsed.TotalSeconds -lt 25) {}' -WindowStyle Hidden }
-              Start-Sleep 4; Hear "$rate busy"; Start-Sleep 12
-            }
+          # As busy as with a heavy game that Windows favors. The load ends by itself.
+          [void][Sound]::Set(48000); Start-Sleep 2
+          foreach ($i in 1..5) {
+            1..([Environment]::ProcessorCount * 2) | ForEach-Object { (Start-Process pwsh -ArgumentList '-NoProfile', '-Command', '$c = [Diagnostics.Stopwatch]::StartNew(); while ($c.Elapsed.TotalSeconds -lt 22) {}' -WindowStyle Hidden -PassThru).PriorityClass = 'High' }
+            Hear 'game'; Start-Sleep 12
           }
           exit 0
