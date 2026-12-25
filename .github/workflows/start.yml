@@ -1,0 +1,87 @@
+# Temporary: compares the start with older versions.
+name: start
+on:
+  push:
+    branches: [claude/wonderful-clarke-55xvbx]
+    paths: [.github/workflows/start.yml]
+permissions:
+  contents: read
+jobs:
+  start:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { machine: [1, 2, 3] }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri, shared-key: windows, save-if: false }
+      - name: Add the variants
+        shell: python
+        run: |
+          def ed(f, *p):
+              s = open(f, encoding='utf-8').read()
+              for a, b in p:
+                  assert s.count(a) == 1, (a, s.count(a)); s = s.replace(a, b)
+              open(f, 'w', encoding='utf-8', newline='\n').write(s)
+          tray = '            #[cfg(not(target_os = "linux"))]\n            tray(app)?;\n'
+          build = "            let w = tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?.build()?;\n"
+          ed('src-tauri/src/main.rs',
+            ("fn main() {\n", """fn on(c: char) -> bool { std::env::var("KAIKU_X").is_ok_and(|v| v.contains(c)) }
+          fn ahead() -> Option<()> {
+              use std::io::Read;
+              let out = std::path::Path::new(&std::env::var_os("ProgramFiles(x86)")?).join("Microsoft/EdgeWebView/Application");
+              let dll = std::fs::read_dir(out).ok()?.flatten().map(|e| e.path().join("msedge.dll")).filter(|p| p.is_file()).max()?;
+              let (mut f, mut b) = (std::fs::File::open(dll).ok()?, vec![0; 1 << 20]);
+              while f.read(&mut b).ok()? > 0 {}
+              Some(())
+          }
+          fn main() {
+              if on('r') { std::thread::spawn(ahead); }
+          """),
+            (tray, tray.replace("tray(app)?;", "if !on('t') { tray(app)?; }")),
+            (build, build + "            if on('t') { tray(app)?; }\n"))
+      - run: cargo build --release --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Collections, System.Private.Windows.GdiPlus, System.Private.Windows.Core -TypeDefinition @'
+          using System; using System.Drawing; using System.Collections.Generic; using System.Runtime.InteropServices;
+          public static class Win {
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string kind, string title);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
+            [DllImport("ntdll.dll")] static extern int NtSetSystemInformation(int what, ref int how, int size);
+            [DllImport("ntdll.dll")] static extern int RtlAdjustPrivilege(int p, bool on, bool thread, out bool was);
+            // Drops the files Windows keeps in memory, as after a restart.
+            public static void Cold() { bool was; RtlAdjustPrivilege(13, true, false, out was); foreach (int x in new[] { 2, 3, 4 }) { int how = x; NtSetSystemInformation(80, ref how, 4); } }
+            // Different colors along the left edge and the top, where the bars are.
+            public static int Colors() { using (var b = new Bitmap(600, 40)) { using (var g = Graphics.FromImage(b)) g.CopyFromScreen(20, 8, 0, 0, b.Size); var s = new HashSet<int>(); for (int x = 0; x < 600; x += 2) for (int y = 0; y < 40; y += 2) s.Add(b.GetPixel(x, y).ToArgb()); return s.Count; } }
+          }
+          '@
+          $here = "$env:RUNNER_TEMP\old"; $exes = [ordered]@{}
+          foreach ($v in '0.4.0', '0.15.1') {
+            gh release download "v$v" -p '*setup.exe' -D "$here\$v"
+            Start-Process (Get-Item "$here\$v\*setup.exe").FullName -ArgumentList '/S' -Wait
+            Copy-Item "$env:LOCALAPPDATA\Kaiku\kaiku.exe" "$here\$v\kaiku.exe"; $exes["v$v"] = @("$here\$v\kaiku.exe", '')
+          }
+          $now = "$pwd\src-tauri\target\release\kaiku.exe"
+          $exes['now'] = @($now, ''); $exes['tray later'] = @($now, 't'); $exes['tray later, read ahead'] = @($now, 'tr')
+          function Start-Kaiku($label, $exe, $x, [switch]$cold) {
+            Get-Process kaiku, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+            if ($cold) { [Win]::Cold(); Start-Sleep 1 }
+            $env:KAIKU_X = $x; $empty = [Win]::Colors(); $first = $full = 0
+            $clock = [Diagnostics.Stopwatch]::StartNew(); Start-Process $exe
+            while (-not $full -and $clock.Elapsed.TotalSeconds -lt 40) {
+              Start-Sleep -Milliseconds 5
+              if (-not $first) { foreach ($k in 'KaikuStart', 'Tauri Window') { $w = [Win]::FindWindowW($k, 'Kaiku'); if ($w -ne 0 -and [Win]::IsWindowVisible($w)) { $first = $clock.ElapsedMilliseconds } } }
+              if ($first) { $c = [Win]::Colors(); if ($c -gt 60 -and $c -ne $empty) { $full = $clock.ElapsedMilliseconds } }
+            }
+            "START $(if ($cold) { 'cold' } else { 'warm' }) | $label | window $first | content $full | colors $empty $c"
+          }
+          foreach ($k in $exes.Keys) { [void](Start-Kaiku $k @($exes[$k])[0] '') } # the very first start makes the browser's profile
+          foreach ($i in 1..5) { foreach ($k in $exes.Keys) { Start-Kaiku $k $exes[$k][0] $exes[$k][1] -cold; Start-Kaiku $k $exes[$k][0] $exes[$k][1] } }
+          Get-Process kaiku -ErrorAction SilentlyContinue | Stop-Process -Force
