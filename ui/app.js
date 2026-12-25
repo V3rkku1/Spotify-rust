@@ -695,7 +695,13 @@ PAGES.settings = async to => {
   if (['sound', 'look', 'layout', 'app', 'keys'].includes(to)) part = to
   const s = await invoke('status')
   let { normalization, exclusive } = s
-  const options = act(() => invoke('player_options', { normalization, exclusive }))
+  const options = act(() => {
+    level.value = normalization; alone.checked = exclusive; best.checked = exclusive && normalization === 'off'
+    return invoke('player_options', { normalization, exclusive })
+  })
+  const level = choose({ auto: 'Don’t change', off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' }, normalization, v => { normalization = v; options() })
+  const alone = flip(exclusive, on => { exclusive = on; options() })
+  const best = flip(exclusive && normalization === 'off', on => { exclusive = on; if (on) normalization = 'off'; options() })
   const state = h('small'), dot = h('i.dot'), fix = h('button.quiet', { onclick: act(setup) })
   const update = () => {
     if (state.dataset.shown && !state.isConnected) return removeEventListener('playing', update)
@@ -728,9 +734,10 @@ PAGES.settings = async to => {
   const sections = [
     group('sound', 'Sound',
       h('.opt', null, h('span', null, 'Sound on this computer', dot, state), h('span.bar', null, s.key && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),
+      opt('Best sound', 'Straight to your speakers: no mixing by Windows, no levelling, no equalizer. Other apps go silent while music plays', best),
       s.eq_ready && opt('Equalizer', s.exclusive ? 'No effect while exclusive audio output is on' : 'Pick a preset, or make your own', h('span.bar', null, preset, button('Adjust', equalizer), power)),
-      opt('Volume levelling', 'Plays every track at a similar loudness', choose({ auto: 'Don’t change', off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' }, normalization, v => { normalization = v; options() })),
-      opt('Exclusive audio output', 'Other apps go silent while music plays. The equalizer has no effect', flip(exclusive, v => { exclusive = v; options() }))),
+      opt('Volume levelling', 'Plays every track at a similar loudness', level),
+      opt('Exclusive audio output', 'Other apps go silent while music plays. The equalizer has no effect', alone)),
     group('look', 'Look', everyday()),
     group('layout', 'Layout', opt('Show the now playing panel', 'On the right in wide windows', flip(!document.body.classList.contains('solo'), on => panel(!on))), opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)),
       list('Home, DJ and stats', 'layout'), list('Player', 'dock'), slide('Cover size', 'cards', ' px'), slide('Sidebar width', 'sidewidth', ' px'), slide('Now playing width', 'panelwidth', ' px'), opt('Hide parts', 'Choose what the sidebar, player and Home show', button('Choose', () => { location.hash = '#/theme/layout' }))),
