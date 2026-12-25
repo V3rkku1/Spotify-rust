@@ -60,7 +60,7 @@ jobs:
           $exe = "$pwd\src-tauri\target\release\kaiku.exe"
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           function Picture($name) {
-            $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = [Drawing.Bitmap]::new($s.Width, $s.Height); [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); , @($name, $b)
+            $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = [Drawing.Bitmap]::new($s.Width, $s.Height); [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $name; $b
           }
           function Start-Kaiku($label, $exe, [switch]$fresh, [switch]$cold, [switch]$look) {
             Get-Process kaiku, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
@@ -71,11 +71,11 @@ jobs:
             $p = Start-Process $exe -PassThru
             do { Start-Sleep -Milliseconds 5; $w = [Win]::FindWindowW('KaikuStart', 'Kaiku') } until (($w -ne 0 -and [Win]::IsWindowVisible($w)) -or $clock.Elapsed.TotalSeconds -gt 30)
             $first = $clock.ElapsedMilliseconds; $r1 = [Win]::Rect($w)
-            if ($look) { Start-Sleep -Milliseconds 220; $pics += Picture 'opening' }
+            if ($look) { Start-Sleep -Milliseconds 220; $pics += , (Picture 'opening') }
             do { Start-Sleep -Milliseconds 5; $m = [Win]::FindWindowW('Tauri Window', 'Kaiku') } until (($m -ne 0 -and [Win]::IsWindowVisible($m)) -or $clock.Elapsed.TotalSeconds -gt 40)
             $real = $clock.ElapsedMilliseconds; $r2 = [Win]::Rect($m)
-            if ($look) { foreach ($i in 1..4) { $pics += Picture "swap$i"; Start-Sleep -Milliseconds 40 } }
-            Start-Sleep -Milliseconds 1200; if ($look) { $pics += Picture 'open' }
+            if ($look) { foreach ($i in 1..4) { $pics += , (Picture "swap$i"); Start-Sleep -Milliseconds 40 } }
+            Start-Sleep -Milliseconds 1200; if ($look) { $pics += , (Picture 'open') }
             $gone = [Win]::FindWindowW('KaikuStart', 'Kaiku') -eq 0
             $steps = if (Test-Path $file) { Get-Content $file | ForEach-Object { $x = $_ -split ' '; if ($x[1] -eq 'js') { '{0} {1}' -f ($x[2..($x.Count - 2)] -join ' '), ([long]$x[-1] - $at) } else { '{0} {1}' -f ($x[1..9] -join ' '), ([long]$x[0] - $at) } } }
             "START $label | first $first $r1, real $real $r2, first one gone $gone | " + ($steps -join ', ')

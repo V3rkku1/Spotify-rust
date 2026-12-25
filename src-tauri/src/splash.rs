@@ -76,6 +76,7 @@ mod imp {
             (true, _) => s,
             (_, false) => at,
             _ => {
+                let (w, h) = (w.min(s.right - s.left), h.min(s.bottom - s.top));
                 let (left, top) = (s.left + (s.right - s.left - w) / 2, s.top + (s.bottom - s.top - h) / 2);
                 RECT { left, top, right: left + w, bottom: top + h }
             }

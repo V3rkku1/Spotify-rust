@@ -12,6 +12,7 @@
       {
         "create": false,
         "center": true,
+        "preventOverflow": true,
         "title": "Kaiku",
         "width": 1280,
         "height": 820,
