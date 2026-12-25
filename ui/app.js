@@ -177,11 +177,12 @@ function section(title, items, href, row = grid(items, true)) {
 }
 const empty = (text, button) => h('.empty', null, h('p', null, text), button)
 
-const lump = nodes => {
-  const g = h('.group', null, nodes)
-  g.style.containIntrinsicHeight = `auto ${nodes.length * 46}px`
+/** Off-screen groups of rows are skipped entirely. Tracking each row alone was slow in long lists, and drawing 100 at once made scrolling stutter. */
+const lumps = nodes => chunks(nodes, 25).map(some => {
+  const g = h('.group', null, some)
+  g.style.containIntrinsicHeight = `auto ${some.length * 46}px`
   return g
-}
+})
 /** Endless list. `render(item, index)` may be async per page through `prepare(items)`. */
 function pager(box, first, read, render) {
   let next = first, n = 0, busy
@@ -194,9 +195,7 @@ function pager(box, first, read, render) {
       next = r.next
       const nodes = await render(r.items.filter(Boolean), n)
       n += r.items.length
-      // Off-screen groups of rows are skipped entirely. Tracking each row alone was slow in long lists.
-      if (nodes[0]?.matches('.track')) box.append(lump(nodes))
-      else box.append(...nodes)
+      box.append(...nodes[0]?.matches('.track') ? lumps(nodes) : nodes)
       if (!n) box.replaceWith(empty('Nothing here yet.'))
     } catch (e) {
       const retry = h('button.quiet', { onclick: () => { end.replaceChildren(wait()); watch.observe(end) } }, 'Try again')
@@ -248,7 +247,7 @@ function sorter(list) {
     const now = by ? first.toSorted((a, b) => SORTS[by][1](a.song, b.song)) : first, box = first[0].parentNode.parentNode
     list.sorted = by && now.map(r => r.song)
     now.forEach((r, i) => { r.querySelector('.num span').textContent = i + 1 })
-    box.replaceChildren(...chunks(now, 100).map(lump))
+    box.replaceChildren(...lumps(now))
   }), 'Sort songs')
   return s
 }

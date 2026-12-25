@@ -1,0 +1,61 @@
+# Temporary: the equalizer's sound at every device rate, before and after, quiet and on a busy computer.
+name: sound2
+on:
+  push:
+    branches: [claude/wonderful-clarke-55xvbx]
+    paths: [.github/workflows/sound2.yml]
+permissions:
+  contents: read
+jobs:
+  sound2:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { code: [after, before] }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri, shared-key: windows, save-if: false }
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1.0.6
+      - if: matrix.code == 'before'
+        shell: bash
+        run: |
+          sed -i 's/let rate = speakers().filter(.*$/let rate = RATE;/; /AvSetMmThreadCharacteristicsW(w!/d; s/, Threading::AvSetMmThreadCharacteristicsW//; s/core::{Interface, w}/core::Interface/' src-tauri/src/eq.rs
+          git diff --stat; grep -n "let rate = RATE" src-tauri/src/eq.rs
+      - run: cargo test --locked --no-run --manifest-path src-tauri/Cargo.toml
+      - shell: pwsh
+        run: |
+          Add-Type @'
+          using System; using System.Runtime.InteropServices;
+          [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")] class PolicyClient {}
+          [ComImport, Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPolicy {
+            [PreserveSig] int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string id, out IntPtr f);
+            [PreserveSig] int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, int def, out IntPtr f);
+            [PreserveSig] int ResetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id);
+            [PreserveSig] int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr endpoint, IntPtr mix);
+          }
+          [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Devices {}
+          [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevices { int Skip(); [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IDevice d); }
+          [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevice { int A(); int B(); [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id); }
+          public static class Sound {
+            static void Rate(IntPtr f, int rate) { int block = Marshal.ReadInt16(f, 12); Marshal.WriteInt32(f, 4, rate); Marshal.WriteInt32(f, 8, rate * block); }
+            public static string Set(int rate) {
+              IDevice d; string id; ((IDevices)new Devices()).GetDefaultAudioEndpoint(0, 0, out d); d.GetId(out id);
+              var p = (IPolicy)new PolicyClient(); IntPtr dev, mix; int a = p.GetDeviceFormat(id, 0, out dev), b = p.GetMixFormat(id, out mix);
+              string was = Marshal.ReadInt32(dev, 4) + " Hz " + Marshal.ReadInt16(dev, 14) + " bit " + Marshal.ReadInt16(dev, 2) + " channels";
+              Rate(dev, rate); Rate(mix, rate); int c = p.SetDeviceFormat(id, dev, mix);
+              return "was " + was + ", set " + rate + ": " + a.ToString("x") + " " + b.ToString("x") + " " + c.ToString("x");
+            }
+          }
+          '@
+          $exe = (Get-ChildItem src-tauri\target\debug\deps\kaiku-*.exe | Sort-Object LastWriteTime)[-1].FullName
+          foreach ($busy in $false, $true) {
+            if ($busy) { $jobs = 1..([Environment]::ProcessorCount * 3) | ForEach-Object { $p = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'while(1){}' -PassThru -WindowStyle Hidden; $p.PriorityClass = 'AboveNormal'; $p } }
+            foreach ($rate in 44100, 48000, 96000, 192000) {
+              "RATE $rate busy $busy | " + [Sound]::Set($rate); Start-Sleep 2
+              foreach ($i in 1..2) { & $exe --ignored --nocapture live_sound 2>&1 | Select-String 'Hz, before|start peak|slider|after|panicked|clean|test result|:$|down|silent|burst|Error' | ForEach-Object { "RATE   $_" } }
+            }
+          }
+          $jobs | Stop-Process -Force -ErrorAction SilentlyContinue
+          exit 0

@@ -4,12 +4,11 @@
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, f64::consts::PI, sync::Mutex, time::{Duration, Instant}};
 
+/// Frames a second when the speakers' own rate doesn't work.
 const RATE: f64 = 48000.;
 const BANDS: [f64; 10] = [32., 64., 125., 250., 500., 1000., 2000., 4000., 8000., 16000.];
 /// How much each band adds to how loud typical music sounds.
 const WEIGHTS: [f64; 10] = [0.1, 0.5, 0.8, 0.9, 0.8, 0.7, 0.7, 0.5, 0.25, 0.06];
-/// Frames between filter updates: 10 ms.
-const BLOCK: usize = 480;
 /// Frames between the small steps of a moving slider.
 const STEP: usize = 15;
 
@@ -65,16 +64,16 @@ struct Band {
 }
 
 impl Band {
-    fn tune(&mut self, freq: f64, gain: f64) {
-        let (a, w) = (10f64.powf(gain / 40.), 2. * PI * freq / RATE);
+    fn tune(&mut self, freq: f64, gain: f64, rate: f64) {
+        let (a, w) = (10f64.powf(gain / 40.), 2. * PI * freq / rate);
         let alpha = w.sin() / (2. * std::f64::consts::SQRT_2);
         let a0 = 1. + alpha / a;
         self.b = [(1. + alpha * a) / a0, -2. * w.cos() / a0, (1. - alpha * a) / a0];
         self.a = [-2. * w.cos() / a0, (1. - alpha / a) / a0];
     }
     /// Lets only this octave through.
-    fn only(freq: f64) -> Self {
-        let w = 2. * PI * freq / RATE;
+    fn only(freq: f64, rate: f64) -> Self {
+        let w = 2. * PI * freq / rate;
         let alpha = w.sin() / (2. * std::f64::consts::SQRT_2);
         let a0 = 1. + alpha;
         Self { b: [alpha / a0, 0., -alpha / a0], a: [-2. * w.cos() / a0, (1. - alpha) / a0], ..Self::default() }
@@ -87,25 +86,25 @@ impl Band {
         y
     }
     /// Squared loudness change at a frequency.
-    fn power(&self, freq: f64) -> f64 {
-        let w = 2. * PI * freq / RATE;
+    fn power(&self, freq: f64, rate: f64) -> f64 {
+        let w = 2. * PI * freq / rate;
         let part = |c: [f64; 3]| (c[0] + c[1] * w.cos() + c[2] * (2. * w).cos()).powi(2) + (c[1] * w.sin() + c[2] * (2. * w).sin()).powi(2);
         part(self.b) / part([1., self.a[0], self.a[1]])
     }
 }
 
 /// Follows the loudness of each band.
-struct Spectrum([(Band, f64); 10]);
+struct Spectrum([(Band, f64); 10], f64);
 
 impl Spectrum {
-    fn new() -> Self {
-        Self(BANDS.map(|f| (Band::only(f), 0.)))
+    fn new(rate: f64) -> Self {
+        Self(BANDS.map(|f| (Band::only(f, rate), 0.)), rate)
     }
     fn run(&mut self, sound: &[f32]) -> [f32; 10] {
         for frame in sound.chunks_exact(2) {
             let x = (frame[0] + frame[1]) as f64 / 2.;
             for (band, power) in &mut self.0 {
-                *power += (band.run(0, x).powi(2) - *power) / (0.05 * RATE);
+                *power += (band.run(0, x).powi(2) - *power) / (0.05 * self.1);
             }
         }
         std::array::from_fn(|i| (10. * self.0[i].1.max(1e-10).log10()) as f32)
@@ -113,6 +112,7 @@ impl Spectrum {
 }
 
 struct Filter {
+    rate: f64,
     gains: [f64; 10],
     bands: [Band; 10],
     level: f64,
@@ -121,6 +121,9 @@ struct Filter {
 
 /// Turns peaks down just before they arrive (5 ms), then lets go slowly, both sides together.
 struct Limiter {
+    rate: f64,
+    /// 5 ms in frames.
+    look: usize,
     /// Sound on its way through, with the gain each frame may have at most.
     wait: VecDeque<[f64; 2]>,
     lows: VecDeque<(usize, f64)>,
@@ -130,12 +133,12 @@ struct Limiter {
     n: usize,
 }
 
-const LOOK: usize = 240;
 const CEILING: f64 = 0.98;
 
 impl Limiter {
-    fn new() -> Self {
-        Self { wait: VecDeque::from(vec![[0.; 2]; LOOK - 1]), lows: VecDeque::new(), recent: VecDeque::from(vec![1.; LOOK]), sum: LOOK as f64, gain: 1., n: 0 }
+    fn new(rate: f64) -> Self {
+        let look = (rate / 200.) as usize;
+        Self { rate, look, wait: VecDeque::from(vec![[0.; 2]; look - 1]), lows: VecDeque::new(), recent: VecDeque::from(vec![1.; look]), sum: look as f64, gain: 1., n: 0 }
     }
     fn run(&mut self, frame: [f64; 2]) -> [f64; 2] {
         self.wait.push_back(frame);
@@ -145,42 +148,43 @@ impl Limiter {
             self.lows.pop_back();
         }
         self.lows.push_back((self.n, most));
-        if self.lows[0].0 + LOOK <= self.n {
+        if self.lows[0].0 + self.look <= self.n {
             self.lows.pop_front();
         }
         self.n += 1;
-        self.gain = (self.gain + (1. - self.gain) / (0.15 * RATE)).min(self.lows[0].1);
+        self.gain = (self.gain + (1. - self.gain) / (0.15 * self.rate)).min(self.lows[0].1);
         // Averaging makes it a ramp that ends exactly where the peak is.
         self.recent.push_back(self.gain);
         self.sum += self.gain - self.recent.pop_front().unwrap();
-        let g = self.sum / LOOK as f64;
+        let g = self.sum / self.look as f64;
         self.wait.pop_front().unwrap().map(|s| s * g)
     }
 }
 
 impl Filter {
-    fn new() -> Self {
-        let mut f = Self { gains: [0.; 10], bands: Default::default(), level: 1., limiter: Limiter::new() };
+    fn new(rate: f64) -> Self {
+        let mut f = Self { rate, gains: [0.; 10], bands: Default::default(), level: 1., limiter: Limiter::new(rate) };
         f.tune();
         f
     }
 
     fn tune(&mut self) {
         for ((band, freq), gain) in self.bands.iter_mut().zip(BANDS).zip(self.gains) {
-            band.tune(freq, gain);
+            band.tune(freq, gain, self.rate);
         }
     }
 
     /// The level that makes music sound as loud as without the equalizer. Peaks are the limiter's job:
     /// turning everything down far enough for them made each preset up to 7 dB quieter.
     fn even_level(&self) -> f64 {
-        let power = BANDS.iter().zip(WEIGHTS).map(|(&f, w)| w * self.bands.iter().map(|b| b.power(f)).product::<f64>()).sum::<f64>();
+        let power = BANDS.iter().zip(WEIGHTS).map(|(&f, w)| w * self.bands.iter().map(|b| b.power(f, self.rate)).product::<f64>()).sum::<f64>();
         (WEIGHTS.iter().sum::<f64>() / power).sqrt()
     }
 
     /// Filters stereo samples in place, gliding to new gains so that moving a slider doesn't click.
     fn process(&mut self, sound: &mut [f32], target: &[f32; 10]) {
-        for block in sound.chunks_mut(BLOCK * 2) {
+        // Every 10 ms.
+        for block in sound.chunks_mut((self.rate / 100.) as usize * 2) {
             let (old, from) = (self.gains, self.level);
             let new: [f64; 10] = std::array::from_fn(|i| old[i] + (target[i] as f64 - old[i]).clamp(-1., 1.));
             let moving = new != old;
@@ -224,9 +228,9 @@ mod live {
     use windows::{
         Win32::{
             Media::Audio::{DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eRender},
-            System::Com::{CLSCTX_ALL, CoCreateInstance},
+            System::{Com::{CLSCTX_ALL, CoCreateInstance}, Threading::AvSetMmThreadCharacteristicsW},
         },
-        core::Interface,
+        core::{Interface, w},
     };
 
     /// Soloist's own output is turned down to this (-80 dB) in Windows' mixer while Kaiku plays the filtered copy.
@@ -234,8 +238,8 @@ mod live {
     const DUCK: f32 = 1e-4;
     /// Anything louder than this can't be turned-down sound. Never amplify it.
     const GUARD: f32 = DUCK * 1.5;
-    /// Sound kept waiting for the speakers, in frames: enough to ride out a late wake-up.
-    const AHEAD: usize = 1440;
+    /// Sound kept waiting for the speakers, in seconds: enough to ride out a late wake-up.
+    const AHEAD: f64 = 0.03;
 
     type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -251,6 +255,8 @@ mod live {
             let ended = stop.clone();
             let thread = std::thread::spawn(move || {
                 let _ = wasapi::initialize_mta().ok();
+                // Before other programs, so a busy computer doesn't make the music stutter.
+                let _ = unsafe { AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut 0) };
                 let mut fails = 0;
                 while !ended.load(Ordering::Relaxed) {
                     if !control.get().on {
@@ -262,7 +268,9 @@ mod live {
                     }
                     let _ = std::fs::write(&marker, "");
                     let began = Instant::now();
-                    let result = play(pid, &control, &ended);
+                    // At the speakers' own rate Windows has nothing to convert. Otherwise it does so twice: on the way in and out.
+                    let rate = speakers().filter(|r| *r >= 44100. && fails < 2).unwrap_or(RATE);
+                    let result = play(pid, &control, &ended, rate);
                     if restore(pid) {
                         let _ = std::fs::remove_file(&marker);
                     }
@@ -360,8 +368,15 @@ mod live {
         }
     }
 
-    fn play(pid: u32, control: &Control, ended: &AtomicBool) -> Res<()> {
-        let format = WaveFormat::new(32, 32, SampleType::Float, RATE as usize, 2, None);
+    /// How many frames a second the speakers play.
+    fn speakers() -> Option<f64> {
+        let c = AudioClient::new_default_device_client(Direction::Render).ok()?;
+        Some(c.get_mixformat().ok()?.get_samplespersec() as f64)
+    }
+
+    fn play(pid: u32, control: &Control, ended: &AtomicBool, rate: f64) -> Res<()> {
+        let format = WaveFormat::new(32, 32, SampleType::Float, rate as usize, 2, None);
+        let ahead = (rate * AHEAD) as usize;
         let mut input = AudioClient::new_application_loopback_client(pid, true)?;
         input.initialize_client(&format, Direction::Capture, StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 200_000 }, None)?;
         let ready = input.set_get_eventhandle()?;
@@ -372,7 +387,7 @@ mod live {
         let render = output.get_audiorenderclient()?;
         let size = output.get_buffer_size()? as usize;
 
-        let (mut filter, mut spectrum) = (Filter::new(), Spectrum::new());
+        let (mut filter, mut spectrum) = (Filter::new(rate), Spectrum::new(rate));
         let mut down = Ducked { pid, sliders: vec![], user: 1., searched: Instant::now() - Duration::from_secs(1) };
         let (mut bytes, mut sound, mut out) = (std::collections::VecDeque::new(), Vec::<f32>::new(), Vec::<u8>::new());
         let (mut held, mut checked, mut fade) = (false, Instant::now(), 0f32);
@@ -404,7 +419,7 @@ mod live {
             // Until the original is down, it's heard directly. Playing our copy too would double it.
             let safe = held && peak <= GUARD;
             for s in &mut sound {
-                fade = if safe { (fade + 1. / 960.).min(1.) } else { 0. };
+                fade = if safe { (fade + 50. / rate as f32).min(1.) } else { 0. };
                 *s = if safe { *s / DUCK * down.user * fade } else { 0. };
             }
             filter.process(&mut sound, &eq.gains);
@@ -415,11 +430,11 @@ mod live {
             let waiting = size - output.get_available_space_in_frames()? as usize;
             out.clear();
             if waiting == 0 {
-                out.resize(AHEAD * 8, 0);
+                out.resize(ahead * 8, 0);
             }
             out.extend(sound.iter().flat_map(|s| s.to_le_bytes()));
             // The two clocks drift apart slowly. Drop a little rather than fall ever further behind.
-            let room = (size - waiting).min((AHEAD * 3).saturating_sub(waiting));
+            let room = (size - waiting).min((ahead * 3).saturating_sub(waiting));
             out.truncate(room * 8);
             render.write_to_device(&out, None)?;
         }
@@ -431,10 +446,22 @@ mod live {
     mod tests {
         use super::*;
 
-        fn loudness(sound: &[f32], freq: f64) -> f64 {
+        /// Everything but the two tones, in dB: what converting and filtering add. Whole periods only, or the tones leak into it.
+        fn noise(sound: &[f32], rate: f64) -> f64 {
+            let mut left: Vec<f64> = sound.iter().step_by(2).take((rate / 4.) as usize * 2).map(|s| *s as f64).collect();
+            let n = left.len() as f64;
+            for f in [64., 1000.] {
+                let w = |i: usize| 2. * PI * f * i as f64 / rate;
+                let (re, im) = left.iter().enumerate().fold((0., 0.), |(re, im), (i, s)| (re + s * w(i).cos(), im + s * w(i).sin()));
+                left.iter_mut().enumerate().for_each(|(i, s)| *s -= 2. / n * (re * w(i).cos() + im * w(i).sin()));
+            }
+            10. * (left.iter().map(|s| s * s).sum::<f64>() / n).max(1e-20).log10()
+        }
+
+        fn loudness(sound: &[f32], freq: f64, rate: f64) -> f64 {
             let (mut re, mut im) = (0., 0.);
             for (i, s) in sound.iter().step_by(2).enumerate() {
-                let w = 2. * PI * freq * i as f64 / RATE;
+                let w = 2. * PI * freq * i as f64 / rate;
                 re += *s as f64 * w.cos();
                 im += *s as f64 * w.sin();
             }
@@ -442,7 +469,7 @@ mod live {
         }
 
         fn record(pid: u32, secs: f64) -> Vec<f32> {
-            let format = WaveFormat::new(32, 32, SampleType::Float, RATE as usize, 2, None);
+            let format = WaveFormat::new(32, 32, SampleType::Float, speakers().unwrap() as usize, 2, None);
             let mut c = AudioClient::new_application_loopback_client(pid, true).unwrap();
             c.initialize_client(&format, Direction::Capture, StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 200_000 }, None).unwrap();
             let (ready, r) = (c.set_get_eventhandle().unwrap(), c.get_audiocaptureclient().unwrap());
@@ -465,7 +492,8 @@ mod live {
                 return;
             }
             let _ = wasapi::initialize_mta().ok();
-            let format = WaveFormat::new(32, 32, SampleType::Float, RATE as usize, 2, None);
+            let rate = speakers().unwrap();
+            let format = WaveFormat::new(32, 32, SampleType::Float, rate as usize, 2, None);
             let mut c = AudioClient::new_default_device_client(Direction::Render).unwrap();
             c.initialize_client(&format, Direction::Render, StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: 2_000_000 }, None).unwrap();
             let r = c.get_audiorenderclient().unwrap();
@@ -475,7 +503,7 @@ mod live {
                 let room = c.get_available_space_in_frames().unwrap() as u64;
                 let data: Vec<u8> = (n..n + room)
                     .flat_map(|i| {
-                        let t = 2. * PI * i as f64 / RATE;
+                        let t = 2. * PI * i as f64 / rate;
                         let s = (0.1 * ((64. * t).sin() + (1000. * t).sin())) as f32;
                         [s, s].map(f32::to_le_bytes).concat()
                     })
@@ -493,15 +521,16 @@ mod live {
             let mut tone = std::process::Command::new(std::env::current_exe().unwrap()).args(["helper_tone", "--ignored"]).env("KAIKU_TONE", "1").spawn().unwrap();
             let (pid, me) = (tone.id(), std::process::id());
             std::thread::sleep(Duration::from_secs(2));
+            let rate = speakers().unwrap();
             let level = |pid| {
                 let s = record(pid, 1.5);
                 // Skip the start, where the recording may still be settling.
                 let s = &s[s.len() / 4 / 2 * 2..];
                 let peak = s.iter().fold(0f32, |a, b| a.max(b.abs()));
-                (loudness(s, 64.), loudness(s, 1000.), peak)
+                (loudness(s, 64., rate), loudness(s, 1000., rate), peak, noise(s, rate))
             };
             let before = level(pid);
-            println!("before {before:?}");
+            println!("{rate} Hz, before {before:?}");
 
             let control = Arc::new(Control::default());
             let mut gains = [0.; 10];
@@ -536,6 +565,7 @@ mod live {
             assert!(start < 0.28 && burst < 0.28, "no loud burst");
             assert!(near(half.0, with.0 - 6.), "the mixer slider still works");
             assert!(near(after.0, -20.) && near(after.1, -20.), "back to normal");
+            assert!(with.3 < -90., "clean sound");
             assert!(!marker.exists());
         }
     }
@@ -549,7 +579,7 @@ mod tests {
         (0..48000).flat_map(|i| [(amp * (2. * PI * freq * i as f64 / RATE).sin()) as f32; 2]).collect()
     }
     fn change(gains: [f32; 10], freq: f64) -> f64 {
-        let (mut f, mut s) = (Filter::new(), tone(freq, 0.5));
+        let (mut f, mut s) = (Filter::new(RATE), tone(freq, 0.5));
         f.process(&mut s, &gains);
         let rms = |s: &[f32]| (s.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / s.len() as f64).sqrt();
         20. * (rms(&s[48000..]) / rms(&tone(freq, 0.5)[48000..])).log10()
@@ -567,12 +597,31 @@ mod tests {
     }
 
     #[test]
+    fn same_sound_at_every_rate() {
+        let mut gains = [0.; 10];
+        (gains[0], gains[5]) = (12., -12.);
+        // Loudness of a tone after the filter, and the highest peak of a loud one.
+        let run = |rate: f64, freq: f64, amp: f64| {
+            let mut s: Vec<f32> = (0..rate as usize * 2).flat_map(|i| [(amp * (2. * PI * freq * i as f64 / rate).sin()) as f32; 2]).collect();
+            Filter::new(rate).process(&mut s, &gains);
+            let s = &s[s.len() / 2..];
+            (10. * (s.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / s.len() as f64).log10(), s.iter().fold(0f32, |a, x| a.max(x.abs())) as f64)
+        };
+        for rate in [44100., 96000., 192000.] {
+            for freq in [32., 1000., 4000.] {
+                assert!((run(rate, freq, 0.05).0 - run(RATE, freq, 0.05).0).abs() < 0.3, "{rate} {freq}");
+            }
+            assert!(run(rate, 32., 1.).1 <= CEILING + 1e-6);
+        }
+    }
+
+    #[test]
     fn as_loud_with_as_without() {
         // Ten tones as loud as in typical music, and Kaiku's presets.
         let music: Vec<f32> = (0..96000).flat_map(|i| [(BANDS.iter().zip(WEIGHTS).map(|(f, w)| 0.12 * w.sqrt() * (2. * PI * f * i as f64 / RATE + f).sin()).sum::<f64>()) as f32; 2]).collect();
         let power = |s: &[f32]| s[96000..].iter().map(|x| (*x as f64).powi(2)).sum::<f64>();
         for gains in [[6., 5., 4., 2., 0., 0., 0., 0., 0., 0.], [0., 0., 0., 0., 0., 0., 2., 4., 5., 6.], [-4., -3., -1., 1., 3., 4., 4., 2., 0., -1.], [5., 4., 2., 0., -1., -1., 0., 2., 4., 5.], [-6., -2., 3., 4., 2., 0., 1., 2., 2., 1.]] {
-            let (mut f, mut s) = (Filter::new(), music.clone());
+            let (mut f, mut s) = (Filter::new(RATE), music.clone());
             f.process(&mut s, &gains);
             let db = 10. * (power(&s) / power(&music)).log10();
             assert!(db.abs() < 0.8, "{gains:?}: {db:.1} dB");
@@ -582,7 +631,7 @@ mod tests {
     #[test]
     fn limiter_keeps_the_shape_of_loud_music() {
         // A boosted full-scale tone must get quieter, not squared off.
-        let (mut f, mut s) = (Filter::new(), tone(64., 1.));
+        let (mut f, mut s) = (Filter::new(RATE), tone(64., 1.));
         let mut gains = [0.; 10];
         gains[1] = 12.;
         f.process(&mut s, &gains);
@@ -595,7 +644,7 @@ mod tests {
     #[test]
     fn never_past_full_scale_and_no_clicks() {
         for f in [40., 90., 1500.] {
-            let (mut filter, mut s) = (Filter::new(), tone(f, 1.));
+            let (mut filter, mut s) = (Filter::new(RATE), tone(f, 1.));
             let (a, b) = s.split_at_mut(48000);
             filter.process(a, &[0.; 10]);
             filter.process(b, &[12.; 10]);
@@ -608,7 +657,7 @@ mod tests {
 
     #[test]
     fn spectrum_shows_the_right_band() {
-        let l = Spectrum::new().run(&tone(1000., 0.5));
+        let l = Spectrum::new(RATE).run(&tone(1000., 0.5));
         assert!((l[5] + 9.).abs() < 0.5, "{l:?}");
         assert!(l.iter().enumerate().all(|(i, v)| i == 5 || *v < l[5] - 6.), "{l:?}");
         let c = Control::default();
