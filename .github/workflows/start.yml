@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { machine: [1, 2, 3] }
+      matrix: { machine: [1, 2] }
     steps:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
@@ -32,11 +32,12 @@ jobs:
               let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
               let _ = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("kaiku-trace.txt")).and_then(|mut f| writeln!(f, "{t} {s}"));
           }"""),
-            ("fn ready_to_show(app: AppHandle) {\n", "fn ready_to_show(app: AppHandle, t: Vec<(String, f64)>) {\n    for (n, t) in t { trace(&format!(\"js {n} {t:.0}\")); }\n    trace(\"ready\");\n"),
+            ("fn ready_to_show(app: AppHandle, cfg: State<'_, Config>, back: [u8; 3]) {\n", "fn ready_to_show(app: AppHandle, cfg: State<'_, Config>, back: [u8; 3], t: Vec<(String, f64)>) {\n    for (n, t) in t { trace(&format!(\"js {n} {t:.0}\")); }\n    trace(\"ready\");\n"),
             ("    tauri::Builder::default()\n", "    trace(\"main\");\n    tauri::Builder::default()\n        .on_page_load(|_, p| trace(match p.event() { tauri::webview::PageLoadEvent::Started => \"page started\", _ => \"page finished\" }))\n"),
             ("        .setup(|app| {\n", "        .setup(|app| {\n            trace(\"setup\");\n"),
+            ("            let w = tauri::WebviewWindowBuilder", "            trace(\"window\");\n            let w = tauri::WebviewWindowBuilder"),
             ("                    eprintln!(\"media key {code}: {e}\");\n                }\n            }\n", "                    eprintln!(\"media key {code}: {e}\");\n                }\n            }\n            trace(\"setup done\");\n"))
-          ed('ui/app.js', ("invoke('ready_to_show')", "{ const n = performance.getEntriesByType('navigation')[0], o = performance.timeOrigin; invoke('ready_to_show', { t: [['origin', o], ['html', o + n.responseEnd], ['modules', o + Math.max(...performance.getEntriesByType('resource').filter(r => /\\.js$/.test(r.name)).map(r => r.responseEnd))], ['first line', o + window.t0], ['drawn', o + performance.now()]] }) }"))
+          ed('ui/app.js', ("invoke('ready_to_show', {", "const n = performance.getEntriesByType('navigation')[0], o = performance.timeOrigin; invoke('ready_to_show', { t: [['origin', o], ['html', o + n.responseEnd], ['first line', o + window.t0], ['drawn', o + performance.now()]],"))
           ed('ui/core.js', ("export const $ ", "window.t0 = performance.now()\nexport const $ "))
       - run: cargo build --release --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
       - shell: pwsh
@@ -46,6 +47,9 @@ jobs:
           public static class Win {
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(IntPtr kind, string title);
             [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+            [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, int[] r);
+            public static string Rect(IntPtr w) { var r = new int[4]; GetWindowRect(w, r); return "[" + string.Join(" ", r) + "]"; }
             [DllImport("ntdll.dll")] static extern int NtSetSystemInformation(int what, ref int how, int size);
             [DllImport("ntdll.dll")] static extern int RtlAdjustPrivilege(int p, bool on, bool thread, out bool was);
             // Drops the files Windows keeps in memory, as after a restart.
@@ -54,33 +58,39 @@ jobs:
           '@
           $file = "$env:TEMP\kaiku-trace.txt"; $data = "$env:LOCALAPPDATA\app.kaiku.player"
           $exe = "$pwd\src-tauri\target\release\kaiku.exe"
-          function Start-Kaiku($label, $exe, [switch]$fresh, [switch]$cold, $flags = '') {
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Picture($name) {
+            $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = [Drawing.Bitmap]::new($s.Width, $s.Height); [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); , @($name, $b)
+          }
+          function Start-Kaiku($label, $exe, [switch]$fresh, [switch]$cold, [switch]$look) {
             Get-Process kaiku, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
             Remove-Item $file -ErrorAction SilentlyContinue
             if ($fresh) { Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue }
             if ($cold) { [void][Win]::Cold(); Start-Sleep 1 }
-            $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $flags
-            $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); $clock = [Diagnostics.Stopwatch]::StartNew()
+            $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); $clock = [Diagnostics.Stopwatch]::StartNew(); $pics = @()
             $p = Start-Process $exe -PassThru
-            do { Start-Sleep -Milliseconds 10; $w = [Win]::FindWindowW([IntPtr]::Zero, 'Kaiku') } until (($w -ne 0 -and [Win]::IsWindowVisible($w)) -or $clock.Elapsed.TotalSeconds -gt 30)
-            $seen = $clock.ElapsedMilliseconds; Start-Sleep -Milliseconds 1500
+            do { Start-Sleep -Milliseconds 5; $w = [Win]::FindWindowW('KaikuStart', 'Kaiku') } until (($w -ne 0 -and [Win]::IsWindowVisible($w)) -or $clock.Elapsed.TotalSeconds -gt 30)
+            $first = $clock.ElapsedMilliseconds; $r1 = [Win]::Rect($w)
+            if ($look) { Start-Sleep -Milliseconds 220; $pics += Picture 'opening' }
+            do { Start-Sleep -Milliseconds 5; $m = [Win]::FindWindowW('Tauri Window', 'Kaiku') } until (($m -ne 0 -and [Win]::IsWindowVisible($m)) -or $clock.Elapsed.TotalSeconds -gt 40)
+            $real = $clock.ElapsedMilliseconds; $r2 = [Win]::Rect($m)
+            if ($look) { foreach ($i in 1..4) { $pics += Picture "swap$i"; Start-Sleep -Milliseconds 40 } }
+            Start-Sleep -Milliseconds 1200; if ($look) { $pics += Picture 'open' }
+            $gone = [Win]::FindWindowW('KaikuStart', 'Kaiku') -eq 0
             $steps = if (Test-Path $file) { Get-Content $file | ForEach-Object { $x = $_ -split ' '; if ($x[1] -eq 'js') { '{0} {1}' -f ($x[2..($x.Count - 2)] -join ' '), ([long]$x[-1] - $at) } else { '{0} {1}' -f ($x[1..9] -join ' '), ([long]$x[0] - $at) } } }
-            "START $label | visible $seen | " + ($steps -join ', ')
+            "START $label | first $first $r1, real $real $r2, first one gone $gone | " + ($steps -join ', ')
+            foreach ($x in $pics) { $small = [Drawing.Bitmap]::new($x[1], 640, [int](640 * $x[1].Height / $x[1].Width)); $o = [IO.MemoryStream]::new(); $small.Save($o, [Drawing.Imaging.ImageFormat]::Jpeg); "PICTURE $($label -replace ' ', '-')-$($x[0]) " + [Convert]::ToBase64String($o.ToArray()) }
           }
-          'Cold works: ' + [Win]::Cold()
-          (Get-CimInstance Win32_PnPSignedDriver | Where-Object DeviceClass -eq 'DISPLAY').DeviceName
-          (Get-MpComputerStatus -ErrorAction SilentlyContinue | Select-Object RealTimeProtectionEnabled | Out-String).Trim()
-          $quick = '--no-first-run --disable-background-networking --disable-component-update --disable-sync --disable-extensions --disable-default-apps'
-          Start-Kaiku 'very first' $exe -fresh
-          foreach ($i in 1..2) {
-            Start-Kaiku 'cold' $exe -cold
-            Start-Kaiku 'cold, fresh' $exe -fresh -cold
-            Start-Kaiku 'cold, fewer services' $exe -cold -flags $quick
-            Start-Kaiku 'cold, no gpu process' $exe -cold -flags '--disable-gpu'
-            Start-Kaiku 'cold, no proxy search' $exe -cold -flags '--no-proxy-server'
-            Start-Kaiku 'fresh' $exe -fresh
-            Start-Kaiku 'warm' $exe
-            Start-Kaiku 'warm, fewer services' $exe -flags $quick
-            Start-Kaiku 'warm, no proxy search' $exe -flags '--no-proxy-server'
-          }
+          [void][Win]::SetProcessDPIAware()
+          Start-Kaiku 'very first' $exe -fresh -look
+          foreach ($i in 1..3) { Start-Kaiku 'cold' $exe -cold; Start-Kaiku 'warm' $exe }
+          Start-Kaiku 'warm look' $exe -look
+          $state = "$env:APPDATA\app.kaiku.player"; New-Item $state -ItemType Directory -Force | Out-Null
+          function State($json) { Get-Process kaiku -ErrorAction SilentlyContinue | Stop-Process -Force; $json | Set-Content "$state\.window-state.json" -Encoding ascii }
+          State '{"main":{"width":700,"height":600,"x":40,"y":30,"prev_x":40,"prev_y":30,"maximized":false,"visible":true,"decorated":false,"fullscreen":false}}'
+          Start-Kaiku 'moved' $exe
+          State '{"main":{"width":700,"height":600,"x":0,"y":0,"prev_x":40,"prev_y":30,"maximized":true,"visible":true,"decorated":false,"fullscreen":false}}'
+          Start-Kaiku 'maximized' $exe -look
+          State '{"main":{"width":700,"height":600,"x":9000,"y":30,"prev_x":9000,"prev_y":30,"maximized":false,"visible":true,"decorated":false,"fullscreen":false}}'
+          Start-Kaiku 'screen gone' $exe
           Get-Process kaiku -ErrorAction SilentlyContinue | Stop-Process -Force

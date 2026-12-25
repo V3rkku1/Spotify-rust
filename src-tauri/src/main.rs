@@ -4,6 +4,7 @@ mod eq;
 mod game;
 mod lyrics;
 mod soloist;
+mod splash;
 mod spotify;
 mod stand_in;
 mod taskbar;
@@ -142,9 +143,12 @@ fn set_eq(p: State<'_, Soloist>, cfg: State<'_, Config>, eq: eq::Eq, save: bool)
     if save { cfg.change(|s| s.eq = p.eq.get()).map(drop) } else { Ok(()) }
 }
 
-/// The window stays hidden until the page is drawn, or it opens as a white box.
+/// The window stays hidden until the page is drawn, or it opens as a white box. `back` is the page's color, for the next start.
 #[tauri::command]
-fn ready_to_show(app: AppHandle) {
+fn ready_to_show(app: AppHandle, cfg: State<'_, Config>, back: [u8; 3]) {
+    if cfg.get().back != back {
+        let _ = cfg.change(|s| s.back = back);
+    }
     if quiet() { awake(&app, false) } else { show(&app) }
 }
 
@@ -297,6 +301,10 @@ fn show(app: &AppHandle) {
     SHOWN.store(true, Ordering::Relaxed);
     awake(app, true);
     if let Some(w) = app.get_webview_window("main") {
+        #[cfg(windows)]
+        if let Ok(h) = w.hwnd() {
+            splash::end(h.0 as isize);
+        }
         let _ = w.show().and_then(|_| w.unminimize()).and_then(|_| w.set_focus());
     }
 }
@@ -409,16 +417,17 @@ fn main() {
             let dir = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let file = dir.join("settings.json");
-            let now = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-            let cfg = Config { file, now: Mutex::new(now) };
-            let eq = cfg.get().eq;
-            // Again at every start, because Spotify's updates can make its shortcuts anew.
-            if cfg.get().stand_in {
-                let _ = stand_in::set(true);
+            let now: Settings = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            #[cfg(windows)]
+            if !quiet() {
+                splash::start(app.path().app_config_dir().and_then(|d| Ok(std::fs::read(d.join(tauri_plugin_window_state::DEFAULT_FILENAME))?)).ok(), now.back);
             }
-            app.manage(cfg);
-            #[cfg(not(target_os = "linux"))]
-            tray(app)?;
+            let eq = now.eq;
+            // Again at every start, because Spotify's updates can make its shortcuts anew.
+            if now.stand_in {
+                std::thread::spawn(|| stand_in::set(true));
+            }
+            app.manage(Config { file, now: Mutex::new(now) });
             app.manage(Spotify::new(&dir));
             let h = app.handle().clone();
             tauri::async_runtime::spawn(async move { h.state::<Spotify>().warm().await });
@@ -426,17 +435,20 @@ fn main() {
             let player = Soloist::new(dir.join("soloist"), Arc::new(move |v| drop(h.emit("player", v))));
             player.eq.set(eq);
             app.manage(player);
+            #[cfg(not(target_os = "linux"))]
+            tray(app)?;
+            // Last, because it waits for the browser engine. Everything above goes on meanwhile.
+            let w = tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?.build()?;
             #[cfg(windows)]
-            if let Some(w) = app.get_webview_window("main") {
+            {
                 let h = app.handle().clone();
                 taskbar::attach(w.hwnd()?.0 as isize, move |key| drop(h.emit("media", key)));
             }
             // Should the page fail to load, an odd window beats none.
-            let h = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                if let Some(w) = h.get_webview_window("main").filter(|_| !SHOWN.load(Ordering::Relaxed) && !quiet()) {
-                    let _ = w.show();
+                if !SHOWN.load(Ordering::Relaxed) && !quiet() {
+                    show(w.app_handle());
                 }
             });
             #[cfg(windows)]

@@ -49,7 +49,7 @@ jobs:
             }
           }
           '@
-          $exe = (cargo test --locked --no-run --message-format=json --manifest-path src-tauri/Cargo.toml 2>$null | ForEach-Object { ($_ | ConvertFrom-Json).executable } | Where-Object { $_ })[-1]; $exe
+          $exe = @(cargo test --locked --no-run --message-format=json --manifest-path src-tauri/Cargo.toml 2>$null | ForEach-Object { ($_ | ConvertFrom-Json).executable } | Where-Object { $_ })[-1]; $exe
           foreach ($busy in $false, $true) {
             if ($busy) { $jobs = 1..([Environment]::ProcessorCount * 3) | ForEach-Object { $p = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'while(1){}' -PassThru -WindowStyle Hidden; $p.PriorityClass = 'AboveNormal'; $p } }
             foreach ($rate in 44100, 48000, 96000, 192000) {

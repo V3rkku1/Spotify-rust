@@ -43,11 +43,13 @@ pub struct Settings {
     /// Go quiet while a game fills the screen.
     pub game: bool,
     pub eq: crate::eq::Eq,
+    /// The theme's background, to open with.
+    pub back: [u8; 3],
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { soloist: None, fetched: 0, key: false, normalization: "auto".into(), exclusive: false, volume: None, tray: true, stand_in: false, game: false, eq: Default::default() }
+        Self { soloist: None, fetched: 0, key: false, normalization: "auto".into(), exclusive: false, volume: None, tray: true, stand_in: false, game: false, eq: Default::default(), back: [8, 9, 13] }
     }
 }
 

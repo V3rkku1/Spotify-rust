@@ -10,6 +10,8 @@
     "withGlobalTauri": true,
     "windows": [
       {
+        "create": false,
+        "center": true,
         "title": "Kaiku",
         "width": 1280,
         "height": 820,
