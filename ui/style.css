@@ -234,6 +234,7 @@ body.zen{display:block;padding:0}
 .opt{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center;min-height:42px;padding:4px 0}
 .opt small{display:block;color:var(--dim);font-size:13px}
 .opt .bar{margin:0}
+.opt .bar output{min-width:36px;text-align:right}
 .opt.slide{grid-template-columns:minmax(0,1fr) minmax(120px,260px) 48px}
 .slide output{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}
 .settings:not(#maker) section:not(:has(.opt:not([hidden]))){display:none}

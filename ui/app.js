@@ -729,6 +729,8 @@ PAGES.settings = async to => {
   const level = choose({ auto: 'Don’t change', off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' }, normalization, v => { normalization = v; options() })
   const alone = flip(exclusive, on => { exclusive = on; options() })
   const best = flip(exclusive && normalization === 'off', on => { exclusive = on; if (on) normalization = 'off'; options() })
+  const fadeOut = h('output'), fade = h('input', { type: 'range', min: 0, max: 12, value: s.fade, ariaLabel: 'Fade between songs', onchange: act(() => invoke('set_fade', { secs: +fade.value })), oninput: () => { fadeOut.textContent = +fade.value ? fade.value + ' s' : 'Off'; fade.style.setProperty('--fill', fade.value / .12 + '%') } })
+  fade.oninput()
   const state = h('small'), dot = h('i.dot'), fix = h('button.quiet', { onclick: act(setup) })
   const update = () => {
     if (state.dataset.shown && !state.isConnected) return removeEventListener('playing', update)
@@ -763,7 +765,7 @@ PAGES.settings = async to => {
       h('.opt', null, h('span', null, 'Sound on this computer', dot, state), h('span.bar', null, s.key && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),
       opt('Best sound', 'Straight to your speakers: no mixing by Windows, no levelling, no equalizer, no fade. Other apps go silent while music plays', best),
       s.eq_ready && opt('Equalizer', s.exclusive ? 'No effect while exclusive audio output is on' : 'Pick a preset, or make your own', h('span.bar', null, preset, button('Adjust', equalizer), power)),
-      s.eq_ready && opt('Fade between songs', s.exclusive ? 'No effect while exclusive audio output is on' : 'Each song fades out, and the next one fades in', choose({ 0: 'Off', 2: '2 seconds', 4: '4 seconds', 6: '6 seconds', 8: '8 seconds', 12: '12 seconds' }, s.fade, act(v => invoke('set_fade', { secs: +v })))),
+      s.eq_ready && opt('Fade between songs', s.exclusive ? 'No effect while exclusive audio output is on' : 'Each song fades out, and the next one fades in', h('span.bar', null, fade, fadeOut)),
       opt('Volume levelling', 'Plays every track at a similar loudness', level),
       opt('Exclusive audio output', 'Other apps go silent while music plays. The equalizer and the fade have no effect', alone)),
     group('look', 'Look', everyday()),

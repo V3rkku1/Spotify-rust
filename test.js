@@ -458,7 +458,7 @@ function fake() {
   })
   await test('settings: fade between songs; an old weak preset becomes the strong one', async () => {
     const q = await open('?oldbass'); await q.waitForFunction(() => calls.some(c => c[0] === 'set_eq')); assert.deepEqual((await last(q, 'set_eq'))[1].eq, { on: true, gains: [9, 8, 6, 3, 0, 0, 0, 0, 0, 0] })
-    await go(q, '#/settings/sound', '[aria-label=Preset]'); await q.selectOption('.opt:has-text("Fade between songs") select', '6'); assert.deepEqual(await last(q, 'set_fade'), ['set_fade', { secs: 6 }]); await q.close()
+    await go(q, '#/settings/sound', '[aria-label=Preset]'); const fade = q.locator('.opt:has-text("Fade between songs")'); assert.equal(await fade.locator('output').textContent(), 'Off'); await fade.locator('input').fill('6'); assert.equal(await fade.locator('output').textContent(), '6 s'); await shot(q, 'fade'); assert.deepEqual(await last(q, 'set_fade'), ['set_fade', { secs: 6 }]); await q.close()
   })
   await test('settings: start with Windows', async () => {
     const q = await open(); await go(q, '#/settings', '[role=tab]'); await q.click('[role=tab] >> text=App'); const box = '.opt:has-text("Start with Windows") input'
