@@ -4,7 +4,7 @@ import { lyricsPage, lyricsCard } from './lyrics.js'
 import { DEFAULTS, clean, prefs, look, loadTheme, themePage, turnPage, fly, morph, morphs, gallery, everyday, slide, list, opt, group, flip, choose } from './theme.js'
 import { djPage, djName, mix, find } from './dj.js'
 import { once } from './find.js'
-import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, until, latest, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices, played } from './player.js'
+import { S, engine, play, playNext, current, queueAdd, toggle, skip, seek, volume, like, mute, position, until, latest, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices, played } from './player.js'
 
 let me = {}
 const page = $('#page')
@@ -123,7 +123,20 @@ addEventListener('playing', () => { if (picks.isConnected) setTimeout(showPicks)
 const SONG = /^spotify:(track|episode):/
 
 const barsOn = (el, on) => { el.classList.toggle('playing', on); const b = el.querySelector('.bars'); on ? b ?? el.querySelector('.num').append(h('.bars', null, h('i'), h('i'), h('i'))) : b?.remove() }
-function row(t, n, { onplay, extra, heart, album = true }) {
+/** What plays something turns into a pause button while that's playing. `from`: only when it plays from that list. */
+const plays = (b, uri, start, from) => { b.dataset.plays = uri; b.on = () => current(uri) && (from == null || from === S.context); b.onclick = act(() => b.on() ? toggle() : start()); return showPlays(b) }
+function showPlays(b) {
+  const on = S.playing && b.on(), old = [...b.querySelectorAll('svg')].at(-1), word = t => t.replace(/^(Play|Pause)\b/, on ? 'Pause' : 'Play')
+  if (on === (b.dataset.on === 'true')) return b
+  const now = icon(on ? 'pause' : 'play', true)
+  now.setAttribute('class', old.getAttribute('class')); old.replaceWith(now); b.dataset.on = on
+  if (b.ariaLabel) b.ariaLabel = word(b.ariaLabel)
+  else if (b.title) b.title = word(b.title)
+  else b.lastChild.textContent = word(b.lastChild.textContent)
+  return b
+}
+addEventListener('playing', () => document.querySelectorAll('[data-plays]').forEach(showPlays))
+function row(t, n, { onplay, extra, heart, album = true, from }) {
   const by = t.artists.length ? t.artists : t.album ? [t.album] : []
   const more = at => menu(at, el.classList.contains('picked') && picked().length > 1 ? pickActions().map(([i, label, fn]) => [label, fn, i])
     : [...trackMenu(t, extra), '-', ['Select', () => { el.classList.add('picked'); anchor = el; showPicks() }, 'check']])
@@ -131,8 +144,8 @@ function row(t, n, { onplay, extra, heart, album = true }) {
   const done = t.resume?.fully_played ? 1 : (t.resume?.resume_position_ms ?? 0) / t.dur
   const progress = done > 0 && h('i')
   if (progress) progress.style.width = done * 100 + '%'
-  const el = h('.track', { draggable: true, ondragstart: e => { dragged = el.classList.contains('picked') ? [...new Set(picked().map(r => r.dataset.uri))] : [t.uri]; e.dataTransfer.setData('text/plain', dragged.map(link).join('\n')) }, ondragend: () => { dragged = [] }, ondblclick: e => { if (!e.ctrlKey && !e.shiftKey && !e.metaKey) go() }, oncontextmenu: e => { e.preventDefault(); more([e.clientX, e.clientY]) } },
-    h('button.num', { ariaLabel: `Play ${t.name}`, onclick: go }, h('span', null, n), icon('play', true)),
+  const el = h('.track', { draggable: true, ondragstart: e => { dragged = el.classList.contains('picked') ? [...new Set(picked().map(r => r.dataset.uri))] : [t.uri]; e.dataTransfer.setData('text/plain', dragged.map(link).join('\n')) }, ondragend: () => { dragged = [] }, ondblclick: e => { if (!e.ctrlKey && !e.shiftKey && !e.metaKey && !e.target.closest('button, a')) go() }, oncontextmenu: e => { e.preventDefault(); more([e.clientX, e.clientY]) } },
+    plays(h('button.num', { ariaLabel: `Play ${t.name}` }, h('span', null, n), icon('play', true)), t.uri, onplay, from),
     pic(t.images, 42),
     h('.cell', null, h('.name.cell', { title: t.name }, t.name), h('p', null, t.explicit && h('span.e', { title: 'Explicit' }, 'E'), by.flatMap((a, i) => [i ? ', ' : '', h('a', { href: hrefOf(a.uri) }, a.name)])), progress && h('.bar100', null, progress)),
     h('.cell.album', null, album && t.album ? h('a', { href: hrefOf(t.album.uri) }, t.album.name) : t.date ?? ''),
@@ -159,11 +172,11 @@ function subtitle(x) {
 const playMenu = x => [['Play', () => play({ context: x.uri }), 'play'], /^(playlist|album|artist)$/.test(x.type) && ['Shuffle', () => play({ context: x.uri, shuffle: true }), 'shuffle'], x.type + 's' in KINDS && pinItem(x)]
 function card(x) {
   const loose = x.type === 'track' || x.type === 'episode'
-  const go = act(() => x.type === 'track' ? playLike(x) : play(loose ? { uris: [x.uri] } : { context: x.uri }))
+  const go = () => x.type === 'track' ? playLike(x) : play(loose ? { uris: [x.uri] } : { context: x.uri })
   const href = hrefOf(loose ? (x.album ?? x.show)?.uri : x.uri)
   return h(x.type === 'artist' ? '.card.round' : '.card', { oncontextmenu: e => { e.preventDefault(); menu([e.clientX, e.clientY], loose ? trackMenu(norm(x)) : [...playMenu(x), x.owner?.id !== me.id && ['Save to library', async () => { await setSaved(x.uri, true); toast('Saved to your library') }, 'heart'], '-', ...share(x.uri)]) } },
     h('a', { href }, pic(x.images ?? x.album?.images, 300), h('b', { title: x.name }, x.name), h('p', null, subtitle(x))),
-    h('button.go', { ariaLabel: `Play ${x.name}`, onclick: go }, icon('play', true)))
+    plays(h('button.go', { ariaLabel: `Play ${x.name}` }, icon('play', true)), x.uri, go))
 }
 const grid = (items, one) => h(one ? '.grid.row1' : '.grid', null, items.filter(Boolean).map(card))
 /** Liquid glass bends the covers under the sidebar. Without any it looks the same as a plain tint, which costs nothing. */
@@ -272,7 +285,7 @@ function tintPage() {
 }
 /** Stays at the top while the page scrolls, and then shows the name too. */
 const playButtons = ({ uri: context, name }, extra, list) => h('.bar.stick', null,
-  h('button.solid', { onclick: act(() => list?.sorted ? fromHere(list, list.sorted[0]) : play({ context, shuffle: false })) }, icon('play', true), 'Play'), h('b', null, name),
+  plays(h('button.solid', null, icon('play', true), 'Play'), context, () => list?.sorted ? fromHere(list, list.sorted[0]) : play({ context, shuffle: false })), h('b', null, name),
   h('button.quiet', { onclick: act(() => play({ context, shuffle: true })) }, icon('shuffle'), 'Shuffle'), extra)
 
 // ---- what was heard, searched and released lately
@@ -404,7 +417,7 @@ const PAGES = {
       list = pager(h('div'), `/me/${tab}?limit=50`, r => r, (items, n) => {
         const t = items.map(i => ({ ...norm(i[key]), added: i.added_at }))
         all.push(...t)
-        return t.map((x, i) => row(x, n + i + 1, { onplay: () => list.sorted ? fromHere(list, x) : play({ uris: all.slice(n + i).map(y => y.uri), shuffle: false }), heart: saveButton(x.uri, true) }))
+        return t.map((x, i) => row(x, n + i + 1, { onplay: () => list.sorted ? fromHere(list, x) : tab === 'tracks' ? playLiked(x, all.slice(n + i).map(y => y.uri)) : play({ uris: all.slice(n + i).map(y => y.uri), shuffle: false }), heart: saveButton(x.uri, true) }))
       })
       list.removeSongs = async uris => { await saveAll(uris, false); return () => saveAll(uris.toReversed(), true) }
       extra = sorter(list)
@@ -416,8 +429,8 @@ const PAGES = {
     if (tab === 'tracks') {
       const { total } = await get('/me/tracks?limit=50'), head = hero({ name: 'Liked songs' }, 'Your library', plural(total, 'song'))
       head.classList.add('liked'); head.style.setProperty('--tint', '#8b4bd8'); head.tint = (turn, l) => `hsl(${267 + turn} 55% ${l}%)`; head.querySelector('.pic').replaceChildren(icon('heart', true))
-      const go = act(() => { if (!total) throw new Error('No liked songs yet.'); return play({ uris: (list.sorted || all).map(t => t.uri), shuffle: false }) })
-      return [head, h('.bar.stick', null, h('button.solid', { onclick: go }, icon('play', true), 'Play'), h('b', null, 'Liked songs'), h('button.quiet', { onclick: act(shuffleLiked) }, icon('shuffle'), 'Shuffle'), sorter(list), filter(list)), list]
+      const go = () => { if (!total) throw new Error('No liked songs yet.'); return list.sorted ? fromHere(list, list.sorted[0]) : playLiked(null, all.map(t => t.uri), false) }
+      return [head, h('.bar.stick', null, plays(h('button.solid', null, icon('play', true), 'Play'), liked(), go), h('b', null, 'Liked songs'), h('button.quiet', { onclick: act(shuffleLiked) }, icon('shuffle'), 'Shuffle'), sorter(list), filter(list)), list]
     }
     const albums = tab === 'albums' && prefs.frame === 'aurora' ? (await get(TABS.albums[1])).items.map(i => i.album) : []
     return [h('h1', null, 'Library'), h('.bar', null, [chips, extra, filter(list)].flat()), albums.length > 3 && section('Flip through', albums, null, h('.flow', null, h('div', null, albums.map(card)))), list]
@@ -428,7 +441,7 @@ const PAGES = {
     get(songs) // asked for early, so the list is there as soon as the page is
     const a = await get(`/albums/${id}`)
     const total = a.tracks.items.reduce((s, t) => s + t.duration_ms, 0)
-    const list = pager(h('div'), songs, r => r, (items, n) => rows(items.map(t => ({ ...norm(t), images: a.images })), n, { album: false, each: (t, i) => ({ onplay: () => play({ context: a.uri, offset: { position: i } }) }) }))
+    const list = pager(h('div'), songs, r => r, (items, n) => rows(items.map(t => ({ ...norm(t), images: a.images })), n, { album: false, each: (t, i) => ({ from: a.uri, onplay: () => play({ context: a.uri, offset: { position: i } }) }) }))
     list.classList.add('onecover')
     return [hero(a, { single: 'Single', compilation: 'Compilation' }[a.album_type] ?? 'Album', [a.artists.flatMap((x, i) => [i ? ', ' : '', h('a', { href: hrefOf(x.uri) }, x.name)]), ` · ${day(a.release_date)} · ${plural(a.total_tracks, 'track')}${a.tracks.next ? '' : ` · ${time(total)}`}`].flat()),
       playButtons(a, [saveButton(a.uri, saved([a.uri]).then(r => r[0]), ['Save', 'Saved']), moreButton(a)]), list,
@@ -465,6 +478,7 @@ const PAGES = {
     const list = pager(box, songs, r => r, async (items, n) => {
       const all = items.map((i, k) => ({ t: i.item ?? i.track, at: n + k, added: i.added_at })).filter(x => x.t?.uri).map(({ t, ...x }) => ({ ...norm(t), ...x }))
       const nodes = await rows(all, n, { each: t => ({
+        from: p.uri,
         onplay: () => list.sorted ? fromHere(list, t) : play({ context: p.uri, offset: { position: t.at } }),
         extra: mine ? [['Remove from this playlist', () => dropSongs(list.removeSongs, [t.uri]), 'close']] : [],
       }) })
@@ -524,7 +538,7 @@ const PAGES = {
       if (shown === now) return
       shown = now
       box.replaceChildren(...S.item ? [h('h2', null, 'Now playing'), row(S.item, '', { onplay: toggle })] : [], h('h2', null, 'Up next'),
-        ...S.queue.length ? S.queue.map((t, i) => row(t, i + 1, { onplay: () => play({ uris: S.queue.slice(i).map(x => x.uri) }) })) : [empty('Nothing yet. Right-click a song and pick “Add to queue”.')])
+        ...S.queue.length ? S.queue.map((t, i) => row(t, i + 1, { from: '', onplay: () => playNext(i) })) : [empty('Nothing yet. Right-click a song and pick “Add to queue”.')])
     }
     draw()
     const on = () => box.isConnected || !box.dataset.shown ? draw() : removeEventListener('playing', on)
@@ -562,7 +576,15 @@ async function sample(path, size) {
   if (!total) throw new Error('No songs here yet.')
   return (await Promise.all(mix(Array.from({ length: Math.ceil(total / size) }, (_, i) => i)).slice(0, 2).map(p => get(`${path}&offset=${p * size}`)))).flatMap(r => r.items)
 }
-const shuffleLiked = async () => play({ uris: mix(await sample('/me/tracks?limit=50', 50)).map(i => i.track.uri), shuffle: false })
+// Spotify plays Liked songs as a list, but its documentation doesn't say so. The songs themselves are the way out.
+const liked = () => `spotify:user:${me.id}:collection`
+async function playLiked(t, uris, shuffle) {
+  const before = S.item?.uri
+  await play({ context: liked(), ...t && { offset: { uri: t.uri } }, uris, shuffle })
+  const mine = latest(), moved = () => S.playing && S.item?.uri !== before
+  if (t && t.uri !== before && await until(moved, 5e3) && mine === latest() && S.item.uri !== t.uri && S.item.name !== t.name) await play({ uris, shuffle: false })
+}
+const shuffleLiked = async () => playLiked(null, mix(await sample('/me/tracks?limit=50', 50)).map(i => i.track.uri), true)
 /** Songs of the same genre and time, with one by the same artist after every three. Without a known genre, the artist's own. */
 async function similar(t) {
   const a = t.artists[0], year = +t.album?.release_date?.slice(0, 4), songs = (q, ...from) => Promise.all(from.map(o => find(q, o).catch(() => []))).then(r => r.flat())
@@ -870,7 +892,9 @@ let kind = 'playlists'
 function quick(el, name, fn) {
   const p = el.querySelector('.pic')
   p.append(icon('play', true)); p.lastChild.classList.add('quick'); p.title = `Play ${name}`
-  p.onclick = e => { if (!document.body.classList.contains('rail')) { e.preventDefault(); act(fn)() } }
+  plays(p, el.dataset.uri, fn)
+  const go = p.onclick
+  p.onclick = e => { if (!document.body.classList.contains('rail')) { e.preventDefault(); go() } }
   return el
 }
 // Pins are kept per account.
@@ -894,7 +918,7 @@ async function shelf() {
     if (at) items.sort((a, b) => (at.get(b.uri) ?? 0) - (at.get(a.uri) ?? 0))
     hint(items.slice(0, 50).map(x => x.name))
     $('#shelf').replaceChildren(
-      ...mine === 'playlists' ? [quick(h('a.item.liked', { href: '#/library/tracks' }, pic(null, 44, 'heart'), h('div', null, h('b', null, 'Liked songs'), h('p', null, 'Your saved tracks'))), 'Liked songs, shuffled', shuffleLiked)] : [],
+      ...mine === 'playlists' ? [quick(h('a.item.liked', { href: '#/library/tracks', 'data-uri': liked() }, pic(null, 44, 'heart'), h('div', null, h('b', null, 'Liked songs'), h('p', null, 'Your saved tracks'))), 'Liked songs, shuffled', shuffleLiked)] : [],
       ...[...top, ...items.filter(x => !pinned.has(x.uri))].map(x => {
         const el = h(x.type === 'artist' ? 'a.item.round' : 'a.item', { href: hrefOf(x.uri), title: x.name, ondblclick: act(() => play({ context: x.uri })) }, pic(x.images, 44), h('div', null, h('b', null, x.name), h('p', null, pinned.has(x.uri) && icon('pin'), subtitle(x))))
         el.dataset.uri = x.uri
@@ -911,7 +935,7 @@ async function shelf() {
     mark()
   } catch (e) { $('#shelf').replaceChildren(empty(e.message ?? String(e), h('button.quiet', { onclick: shelf }, 'Try again'))) }
 }
-const mark = () => document.querySelectorAll('#shelf .item').forEach(a => { a.ariaCurrent = a.hash === location.hash ? 'page' : null; a.classList.toggle('playing', !!S.context && a.dataset.uri === S.context) })
+const mark = () => document.querySelectorAll('#shelf .item').forEach(a => { a.ariaCurrent = a.hash === location.hash ? 'page' : null; a.classList.toggle('playing', a.dataset.uri !== S.item?.uri && current(a.dataset.uri)) })
 addEventListener('playing', mark)
 addEventListener('library', shelf)
 
@@ -974,8 +998,11 @@ addEventListener('hashchange', () => {
 })
 // Links and pictures can be dragged by default, so a click with a moving hand did nothing. Only tracks are for dragging.
 addEventListener('dragstart', e => { if (!e.target.closest?.('.track') || e.target.matches('a')) { e.preventDefault(); e.stopPropagation() } }, true)
-let freshen
-addEventListener('fresh', () => { clearTimeout(freshen); freshen = setTimeout(() => { if (/^(#\/home)?$/.test(location.hash) && page.scrollTop < 40) route(); if (localStorage.order === 'recent') shelf() }, 300) })
+let freshen, stale = false
+/** Home changes only at its top, not under someone reading further down. It catches up when they come back. */
+function freshHome() { stale = /^(#\/home)?$/.test(location.hash) && page.scrollTop >= 40; if (!stale && /^(#\/home)?$/.test(location.hash)) route() }
+page.addEventListener('scroll', () => { if (stale) freshHome() }, { passive: true })
+addEventListener('fresh', () => { clearTimeout(freshen); freshen = setTimeout(() => { freshHome(); if (localStorage.order === 'recent') shelf() }, 300) })
 
 let typing
 $('#q').onfocus = () => { if (!$('#q').value) location.hash = '#/search' }

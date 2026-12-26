@@ -12,13 +12,14 @@ function fake() {
   const list = i => ({ type: 'playlist', id: 'p' + i, uri: 'spotify:playlist:p' + i, name: ['Rainy commute', 'Kitchen loud', 'Focus', 'Sauna'][i % 4], description: 'Tea &amp; windows', owner: { id: i == 3 ? 'you' : 'me', display_name: 'Robin' }, images: cover(i + 9), public: false, items: { total: 130 } })
   const range = (n, f, s = 0) => Array.from({ length: n }, (_, i) => f(i + s))
   const paged = (u, total, size, f) => { const s = +u.searchParams.get('offset') || 0, n = Math.min(size, total - s); const x = new URL(u); x.searchParams.set('offset', s + size); return { total, items: range(n, f, s), next: s + size < total ? x.href : null } }
-  const answer = (method, p) => {
+  const answer = (method, p, body) => {
     const u = new URL(B + p), at = u.pathname.slice(3)
     if (at == '/me') return { id: 'me', display_name: 'Robin' }
     if (at == '/me/library/contains') return u.searchParams.get('uris').split(',').map(x => saved.has(x))
     if (at == '/me/library') { saved[method == 'PUT' ? 'add' : 'delete'](u.searchParams.get('uris')); return null }
     if (at == '/me/player') return null
     if (at == "/me/player/play" && window.refuse) { window.refuse--; throw { status: 404, message: "Device not found" } }
+    if (at == '/me/player/play' && window.unlisted && body.context_uri?.endsWith(':collection')) throw { status: 400, message: 'Invalid context uri' }
     if (at == '/me/player/devices') return { devices: [{ id: 'dev1', name: 'Kaiku' }, ...window.app ? [{ id: 'pc', name: 'DESKTOP', type: 'Computer' }] : []] }
     if (at == '/me/player/recently-played') return { items: range(12, i => ({ track: track(i), played_at: '2026-12-20T18:00:00Z', context: [0, 1, 2, 4].includes(i) ? { type: 'playlist', uri: 'spotify:playlist:' + ['p1', 'p1', 'p8', , 'hidden'][i] } : null })) }
     if (at.startsWith('/me/top/artists')) return { items: A }
@@ -61,7 +62,7 @@ function fake() {
       if (cmd == 'save_theme') return 'C:\\Users\\x\\Downloads\\Kaiku ' + a.name + '.kaikutheme'
       if (cmd == 'update_check') return '9.9.9'
       if (cmd == 'login') { if (a.clientId.length != 32) throw { status: 400, message: 'A Client ID is 32 letters and digits.' }; logged = true }
-      if (cmd == 'api') return structuredClone(answer(a.method, a.path))
+      if (cmd == 'api') return structuredClone(answer(a.method, a.path, a.body))
     } },
   }
 }
@@ -173,7 +174,8 @@ function fake() {
   await test('jump back in: what plays now comes first, at once, even a playlist Spotify hides', async () => {
     const tiles = () => p.evaluate(() => [...document.querySelectorAll('.recent .card')].map(c => [c.querySelector('a').hash, c.querySelector('b').textContent]))
     const from = context => p.evaluate(context => fire('player', { type: 'context_changed', context }), context), first = h => p.waitForFunction(h => document.querySelector('.recent .card a')?.hash === h, h)
-    await first('#/playlist/p0')
+    // Scrolled down, Home waits with the change until it's back at the top.
+    await p.evaluate(() => document.querySelector('#page').scrollTo(0, 0)); await first('#/playlist/p0')
     await from({ uri: 'spotify:playlist:mix', entity_type: 'playlist', decorations: { identity: { name: 'Daily Mix 1' } } }); await first('#/playlist/mix')
     assert.deepEqual((await tiles()).slice(0, 3), [['#/playlist/mix', 'Daily Mix 1'], ['#/playlist/p0', 'Rainy commute'], ['#/playlist/p1', 'Kitchen loud']])
     await from({ uri: 'spotify:album:al9' }); await first('#/album/al9'); await from({ uri: 'spotify:playlist:p1' }); await first('#/playlist/p1')
@@ -190,7 +192,7 @@ function fake() {
   })
   await test('volume follows the slider, and late reports do not move it back', async () => {
     await p.evaluate(() => { const v = document.querySelector('#vol'); window.sent = calls.length; for (const x of [60, 50, 40, 30]) { v.value = x; v.dispatchEvent(new Event('input')) } })
-    await p.waitForTimeout(120)
+    await p.waitForFunction(() => calls.slice(sent).filter(c => c[1]?.cmd?.command === 'set_volume').length === 2)
     assert.deepEqual(await p.evaluate(() => calls.slice(sent).filter(c => c[1]?.cmd?.command === 'set_volume').map(c => c[1].cmd.volume)), [60, 30])
     await p.evaluate(() => fire('player', { type: 'volume_changed', volume: 60 })); assert.equal(await p.inputValue('#vol'), '30')
   })
@@ -209,8 +211,7 @@ function fake() {
     await go(p, '#/playlist/p0', '#page .track')
     assert.match(await p.textContent('.hero'), /Tea & windows/)
     await shot(p, 'playlist')
-    await p.evaluate(() => document.querySelector('#page').scrollTo(0, 1e6))
-    await p.waitForFunction(() => document.querySelectorAll('#page .track').length === 130)
+    await p.waitForFunction(() => { document.querySelector('#page').scrollTo(0, 1e6); return document.querySelectorAll('#page .track').length === 130 })
     await p.click('#page .track >> nth=104 >> .num')
     assert.deepEqual((await last(p, '/me/player/play'))[1].body, { context_uri: 'spotify:playlist:p0', offset: { position: 104 } })
     assert.equal(await p.evaluate(() => window.pwned), undefined)
@@ -248,7 +249,7 @@ function fake() {
   await test('artist, library, stats, queue', async () => {
     await go(p, '#/artist/ar0', 'text=Singles and EPs'); await shot(p, 'artist')
     for (const t of ['tracks', 'albums']) await go(p, '#/library/' + t, t == 'tracks' ? '#page .track' : '.card')
-    await go(p, '#/library/tracks', '.hero >> text=120 songs'); await p.waitForSelector('#page .track'); await p.click('.stick .solid'); await p.waitForFunction(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))?.[1].body?.uris?.[0] === 'spotify:track:t0')
+    await go(p, '#/library/tracks', '.hero >> text=120 songs'); await p.waitForSelector('#page .track'); await p.click('.stick .solid'); await p.waitForFunction(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))?.[1].body?.context_uri === 'spotify:user:me:collection')
     await p.click('#places >> text=Your stats'); await p.waitForSelector('text=Top artists')
     assert.equal(await p.locator('#places a[aria-current]').textContent(), 'Your stats')
     await go(p, '#/queue', 'text=Up next'); assert.equal(await p.locator('#page .track').count(), 5)
@@ -456,6 +457,28 @@ function fake() {
     await q.check(box); assert.deepEqual(await last(q, 'set_stand_in'), ['set_stand_in', { on: true }]); assert(await q.isChecked(box))
     await q.uncheck(box); await q.evaluate(() => { window.noSpotify = true }); await q.click(box); await q.waitForSelector('text=No Spotify shortcut found.'); await q.waitForSelector(box + ':not(:checked)'); await q.close()
   })
+  await test('like Spotify: play buttons pause, the queue keeps its playlist, liked songs are a list, shuffle and repeat stay', async () => {
+    const q = await open(), wait = f => q.waitForFunction(f), sent = () => q.evaluate(() => calls.filter(c => c[0] === 'player_send').map(c => c[1].cmd.command)), body = () => last(q, '/me/player/play').then(c => c[1].body)
+    const state = (i, context, status = 'playing') => q.evaluate(([i, uri, status]) => fire('player', { type: 'playback_state', status, is_active: true, item: entity(i), context: { uri }, position: { position_ms: 9000, timestamp_ms: Date.now(), speed: 1 }, volume: 50, options: { shuffle: true, repeat: 'context' } }), [i, context, status])
+    const upcoming = (from, n, source = 'context') => q.evaluate(([from, n, source]) => fire('player', { type: 'queue_changed', upcoming: Array.from({ length: n }, (_, i) => ({ source, item: entity(from + i) })) }), [from, n, source])
+    await wait(() => /This PC/.test(document.querySelector('#device').textContent))
+    // Chosen before anything plays: used at the start.
+    await q.click('#shuffle'); await q.click('#repeat'); await go(q, '#/playlist/p1', '#page .track'); await q.click('#page .track >> nth=3 >> .num'); await wait(() => calls.some(c => c[1]?.path?.startsWith('/me/player/repeat')))
+    assert.equal((await last(q, '/me/player/shuffle'))[1].path, '/me/player/shuffle?state=true&device_id=dev1'); assert.equal((await last(q, '/me/player/repeat'))[1].path, '/me/player/repeat?state=context')
+    // The same buttons pause what plays, only in the list it plays from.
+    await state(3, 'spotify:playlist:p1'); await q.waitForSelector('.stick .solid >> text=Pause'); assert.match(await q.getAttribute('#page .track >> nth=3 >> .num', 'aria-label'), /^Pause/)
+    await q.click('.stick .solid'); assert.equal((await sent()).at(-1), 'pause'); await state(3, 'spotify:playlist:p1', 'paused'); await q.waitForSelector('.stick .solid >> text=Play'); await q.click('#page .track >> nth=3 >> .num'); assert.equal((await sent()).at(-1), 'play'); await state(3, 'spotify:playlist:p1')
+    await go(q, '#/playlist/p2', '#page .track'); assert.match(await q.getAttribute('#page .track >> nth=3 >> .num', 'aria-label'), /^Play/)
+    // Ten songs is all Soloist tells by itself.
+    await upcoming(4, 10); assert.equal((await sent()).at(-1), 'get_queue'); await upcoming(4, 30); await upcoming(5, 10); await go(q, '#/queue', '#page .track'); assert.equal(await q.locator('#page .track').count(), 30)
+    await q.click('#page .track >> nth=20 >> .num'); await wait(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))[1].body.offset.uri === 'spotify:track:t24'); assert.deepEqual(await body(), { context_uri: 'spotify:playlist:p1', offset: { uri: 'spotify:track:t24' } })
+    // Songs added by hand aren't in the playlist.
+    await upcoming(50, 3, 'queue'); await q.click('#page .track >> nth=2 >> .num'); assert.equal((await sent()).at(-1), 'skip_next'); await state(50, 'spotify:playlist:p1'); await upcoming(51, 2, 'queue'); await q.waitForFunction(() => calls.filter(c => c[1]?.cmd?.command === 'skip_next').length === 2)
+    // Liked songs, and the songs themselves when Spotify refuses the list.
+    await go(q, '#/library/tracks', '#page .track'); await q.click('#page .track >> nth=4 >> .num'); await wait(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))[1].body.context_uri?.endsWith(':collection')); assert.deepEqual(await body(), { context_uri: 'spotify:user:me:collection', offset: { uri: 'spotify:track:t4' } })
+    await q.evaluate(() => { window.unlisted = true }); await q.click('#page .track >> nth=5 >> .num'); await wait(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))[1].body.uris?.[0] === 'spotify:track:t5')
+    await q.reload(); await q.waitForSelector('.card, .track'); assert.equal(await q.getAttribute('#shuffle', 'aria-pressed'), 'true'); await q.close()
+  })
   await test('settings: fade between songs; an old weak preset becomes the strong one', async () => {
     const q = await open('?oldbass'); await q.waitForFunction(() => calls.some(c => c[0] === 'set_eq')); assert.deepEqual((await last(q, 'set_eq'))[1].eq, { on: true, gains: [9, 8, 6, 3, 0, 0, 0, 0, 0, 0] })
     await go(q, '#/settings/sound', '[aria-label=Preset]'); const fade = q.locator('.opt:has-text("Fade between songs")'); assert.equal(await fade.locator('output').textContent(), 'Off'); await fade.locator('input').fill('6'); assert.equal(await fade.locator('output').textContent(), '6 s'); await shot(q, 'fade'); assert.deepEqual(await last(q, 'set_fade'), ['set_fade', { secs: 6 }]); await q.close()
@@ -563,7 +586,7 @@ function fake() {
     await p.click('#like'); await p.waitForFunction(([s, w]) => document.querySelector(s).ariaPressed === w, [heart, was])
     await go(p, '#/home', '.card'); await go(p, '#/playlist/p0', '#page .track'); assert.equal(await asked(), before, 'saving a song reloaded the playlist')
     await p.evaluate(() => fire('player', { type: 'queue_changed', upcoming: [1, 2, 3].map(i => ({ item: entity(i), source: 'context' })) })); if (await p.isHidden('#panel')) await p.click('#view'); await p.locator('#upnext .track').nth(1).click()
-    await p.waitForFunction(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))?.[1].body?.uris?.length === 2)
+    await p.waitForFunction(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))?.[1].body?.offset?.uri === 'spotify:track:t2')
     await p.click('#sleep'); await p.click('#menu >> text=After this track'); assert(await p.locator('#sleep.on').count()); await playing(9); await p.waitForSelector('#sleep:not(.on)')
     await p.hover('#equalizer'); await p.waitForSelector('#tip:popover-open >> text=EqualizerE')
     const n = await p.evaluate(() => { document.querySelector('#q').focus(); return calls.length }); await p.keyboard.type('pine'); await p.keyboard.press('Enter'); await p.waitForFunction(() => location.hash.endsWith('/pine'), null, { timeout: 300 })

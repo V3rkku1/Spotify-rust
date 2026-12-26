@@ -87,12 +87,21 @@ listen('player', ({ payload: e }) => {
     case 'volume_changed': if (S.local && settled()) S.volume = e.volume; break
     case 'context_changed': if (S.local) { source = e.context; S.context = e.context?.uri } break
     case 'options_changed': if (S.local) { S.shuffle = e.options.shuffle; S.repeat = e.options.repeat } break
-    case 'queue_changed': if (S.local) S.queue = e.upcoming.map(q => ({ ...norm(q.item), source: q.source })); break
+    case 'queue_changed': if (S.local) takeQueue(e.upcoming.map(q => ({ ...norm(q.item), source: q.source }))); break
     case 'error': toast(e.message); break
     default: return
   }
   changed()
 })
+
+/** Soloist announces only the next ten songs. The rest of what was known stays until the whole queue, asked for here, arrives. */
+let whole
+function takeQueue(q) {
+  if (q.length !== 10) return void (S.queue = q)
+  const last = S.queue.findIndex(t => t.uri === q[9].uri), ten = q.map(t => t.uri).join()
+  S.queue = [...q, ...last < 0 ? [] : S.queue.slice(last + 1)]
+  if (whole !== ten) { whole = ten; send({ command: 'get_queue' }).catch(() => {}) }
+}
 
 // ---- other devices
 let polling
@@ -121,8 +130,9 @@ export function setSignedIn(v) {
   signedIn = v
   if (!v) return ['last', 'played'].forEach(k => localStorage.removeItem(k))
   if (!S.item && localStorage.last) {
-    const { item, context, pos } = JSON.parse(localStorage.last)
-    setItem(item); Object.assign(S, { context, pos, speed: 0 }); changed()
+    const { item, context, pos, shuffle = false, repeat = 'off' } = JSON.parse(localStorage.last)
+    wished = { shuffle, repeat }
+    setItem(item); Object.assign(S, { context, pos, speed: 0, shuffle, repeat }); changed()
   }
   poll()
 }
@@ -137,7 +147,7 @@ function keepPlayed() {
   if (old[0]?.uri !== uri) dispatchEvent(new Event('fresh'))
 }
 /** Remembers the song and place, so Play goes on from there after a restart. */
-const keepPlace = () => { keepPlayed(); if (S.item && signedIn) try { localStorage.last = JSON.stringify({ item: S.item, context: S.context, pos: position() }) } catch {} }
+const keepPlace = () => { keepPlayed(); if (S.item && signedIn) try { localStorage.last = JSON.stringify({ item: S.item, context: S.context, pos: position(), shuffle: S.shuffle, repeat: S.repeat }) } catch {} }
 addEventListener('playing', keepPlace)
 setInterval(() => { if (S.playing) keepPlace() }, 5000)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll() })
@@ -193,14 +203,20 @@ async function start(body) {
 const idle = () => !S.local && !S.device && S.item
 const soon = () => { if (!S.local) setTimeout(poll, 600) }
 
-/** play({context, offset}) for albums and playlists; play({uris}) for loose tracks. */
+/** play({context, offset}) for albums and playlists; play({uris}) for loose tracks. With both, the songs play if Spotify refuses the context. */
 let asked = 0
+let wished = {} // shuffle and repeat chosen while nothing plays anywhere: used at the next start
 export const latest = () => asked
 export async function play({ context, offset, uris, shuffle, from }) {
-  const mine = ++asked, to = await target()
+  const mine = ++asked, { repeat, ...wish } = S.local || S.device ? {} : wished, to = await target()
   if (mine !== asked) return // something else was picked while the player started
+  wished = {}
+  shuffle ??= wish.shuffle
   if (shuffle != null) await api('PUT', `/me/player/shuffle?state=${shuffle}${to.replace('?', '&')}`).catch(() => {})
-  await start({ ...context ? { context_uri: context, ...offset && { offset } } : { uris: uris.slice(0, 100) }, ...from && { position_ms: Math.round(from) } })
+  const at = from && { position_ms: Math.round(from) }, songs = () => start({ uris: uris.slice(0, 100), ...at })
+  if (!context) await songs()
+  else try { await start({ context_uri: context, ...offset && { offset }, ...at }) } catch (e) { if (!uris || gone(e) || ![400, 404].includes(e?.status)) throw e; await songs() }
+  if (repeat) await api('PUT', `/me/player/repeat?state=${repeat}`).catch(() => {})
   soon()
 }
 export async function queueAdd(...uris) {
@@ -220,12 +236,15 @@ export async function pause() {
   soon()
 }
 const PLACES = /^spotify:(album|playlist):/ // only these can start at a given song
+const LIKED = /:collection$/
+/** Is this playlist, album, artist or song what plays now, or is paused? */
+export const current = uri => !!uri && !!S.item && (uri === S.item.uri || uri === S.context || LIKED.test(uri) && LIKED.test(S.context))
 /** The song that's shown, where it is now, as a play command. */
 const here = () => S.item ? { ...PLACES.test(S.context) ? { context_uri: S.context, offset: { uri: S.item.uri } } : { uris: [S.item.uri] }, position_ms: Math.round(position()) } : undefined
 export async function toggle() {
   if (S.playing) return pause()
   // Nothing is active, as after a restart: go on with the song that's shown.
-  if (idle()) return play({ ...PLACES.test(S.context) ? { context: S.context, offset: { uri: S.item.uri } } : { uris: [S.item.uri] }, from: position() })
+  if (idle()) return play({ ...PLACES.test(S.context) || LIKED.test(S.context) ? { context: S.context, offset: { uri: S.item.uri } } : {}, uris: [S.item.uri], from: position() })
   const go = () => S.local ? send({ command: 'play' }) : start()
   await (S.item ? assume({ playing: true, at: Date.now(), speed: 1 }, go) : go())
   soon()
@@ -233,8 +252,27 @@ export async function toggle() {
 export async function skip(dir) {
   // Nothing is active, as after a restart: there's no next song until this one plays.
   if (idle()) { await toggle(); await until(() => S.local || S.device, 8e3) }
+  // The first press goes to the start of the song. Soloist does that by itself.
+  if (dir === 'prev' && !S.local && position() > 3000) return seek(0)
   S.local ? await send({ command: `skip_${dir}` }) : await api('POST', `/me/player/${dir === 'next' ? 'next' : 'previous'}`)
   soon()
+}
+/** Goes to a song in the queue. The playlist it comes from goes on after it. */
+export async function playNext(i) {
+  const t = S.queue[i], uris = S.queue.slice(i).map(x => x.uri)
+  if (!i && S.playing) return skip('next')
+  // Songs added by hand aren't in the playlist: skip to them.
+  if (S.local && t.source === 'queue') {
+    for (let n = 0; n <= i; n++) {
+      const next = S.queue[0]?.uri
+      await send({ command: 'skip_next' })
+      if (!await until(() => S.item?.uri === next, 3e3)) return
+    }
+    if (!S.playing) await send({ command: 'play' })
+    return
+  }
+  const listed = S.local && t.source === 'context' && (PLACES.test(S.context) || LIKED.test(S.context))
+  return play({ ...listed && { context: S.context, offset: { uri: t.uri } }, uris })
 }
 export async function seek(ms) {
   ms = Math.max(0, Math.round(ms))
@@ -263,11 +301,13 @@ export function volume(v, keep = true) {
 }
 async function shuffle() {
   const on = !S.shuffle
+  if (!S.local && !S.device) { wished.shuffle = S.shuffle = on; return changed() }
   await assume({ shuffle: on }, () => S.local ? send({ command: 'set_shuffle', enabled: on }) : api('PUT', `/me/player/shuffle?state=${on}`))
   soon()
 }
 async function repeat() {
   const mode = { off: 'context', context: 'track', track: 'off' }[S.repeat]
+  if (!S.local && !S.device) { wished.repeat = S.repeat = mode; return changed() }
   await assume({ repeat: mode }, async () => {
     if (!S.local) return api('PUT', `/me/player/repeat?state=${mode}`)
     const ctx = { command: 'set_repeat_context', enabled: mode === 'context' }, one = { command: 'set_repeat_track', enabled: mode === 'track' }
@@ -343,7 +383,7 @@ export function draw() {
   const device = S.local ? 'This PC' : S.device ?? (coming() ? 'Starting…' : engine.paired ? 'This PC' : 'Choose a device')
   once('device', device, () => { $('#device').ariaLabel = `Play on: ${device}`; $('#device').replaceChildren(icon('device'), h('span', null, device)) })
   const next = S.queue.slice(0, 8)
-  once('next', next.map(q => q.uri + q.name).join(), () => $('#upnext div').replaceChildren(...!next.length ? [h('p.dim', null, 'Nothing yet. Right-click a song to add it to the queue.')] : next.map((q, i) => h('.small.track', { onclick: act(() => play({ uris: S.queue.slice(i).map(x => x.uri) })) }, pic(q.images, 40), h('.cell', null, h('.name', null, q.name), h('p', null, q.artists.map(a => a.name).join(', ')))))))
+  once('next', next.map(q => q.uri + q.name).join(), () => $('#upnext div').replaceChildren(...!next.length ? [h('p.dim', null, 'Nothing yet. Right-click a song to add it to the queue.')] : next.map((q, i) => h('.small.track', { onclick: act(() => playNext(i)) }, pic(q.images, 40), h('.cell', null, h('.name', null, q.name), h('p', null, q.artists.map(a => a.name).join(', ')))))))
   tick()
 }
 const fill = r => (r.id === 'seek' ? r.parentNode : r).style.setProperty('--fill', r.value / r.max * 100 + '%')
