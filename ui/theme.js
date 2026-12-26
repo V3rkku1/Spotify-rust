@@ -240,10 +240,11 @@ export const opt = (title, note, control) => h(control.matches('input, select') 
 export const group = (id, title, ...rows) => h('section', { id: 'set-' + id }, h('h2', null, title), ...rows)
 export function slide(label, key, unit = '%') {
   const [, min, max] = SHAPE[key], out = h('output', null, prefs[key] + unit)
-  const r = h('input', { type: 'range', min, max, value: prefs[key], oninput: () => { out.textContent = r.value + unit; paint(); change({ [key]: +r.value }) } })
-  const paint = () => r.style.setProperty('--fill', (r.value - min) / (max - min) * 100 + '%')
+  const r = h('input', { type: 'range', min, max, value: prefs[key], ariaLabel: label, oninput: () => { out.textContent = r.value + unit; paint(); change({ [key]: +r.value }) } })
+  const reset = h('button', { ariaLabel: `Reset ${label.toLowerCase()}`, onclick: () => { r.value = DEFAULTS[key]; r.oninput(); r.focus() } }, 'Reset')
+  const paint = () => { r.style.setProperty('--fill', (r.value - min) / (max - min) * 100 + '%'); reset.hidden = +r.value === DEFAULTS[key] }
   paint()
-  return h('label.opt.slide', null, h('span', null, label), r, out)
+  return h('label.opt.slide', null, h('span', null, label, h('small', null, `Default: ${DEFAULTS[key]}${unit} `, reset)), r, out)
 }
 export const list = (title, key, note) => opt(title, note, choose(SHAPE[key], prefs[key], v => { change({ [key]: v }); redraw() }))
 const check = (title, key, note) => opt(title, note, flip(prefs[key], v => { change({ [key]: v }); redraw() }))

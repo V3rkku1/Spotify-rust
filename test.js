@@ -479,6 +479,12 @@ function fake() {
     await q.evaluate(() => { window.unlisted = true }); await q.click('#page .track >> nth=5 >> .num'); await wait(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))[1].body.uris?.[0] === 'spotify:track:t5')
     await q.reload(); await q.waitForSelector('.card, .track'); assert.equal(await q.getAttribute('#shuffle', 'aria-pressed'), 'true'); await q.close()
   })
+  await test('size sliders show their default and go back to it', async () => {
+    const q = await open(); await go(q, '#/settings/layout', '#set-layout'); const row = q.locator('#set-layout .opt.slide:has-text("Sidebar width")'), side = () => q.evaluate(() => document.querySelector('#side').offsetWidth), was = await side()
+    assert.match(await row.textContent(), /Default: 276 px/); assert(await row.locator('button').isHidden())
+    await row.locator('input').fill('340'); await q.waitForFunction(w => document.querySelector('#side').offsetWidth > w, was); await shot(q, 'reset')
+    await row.locator('button').click(); assert.equal(await row.locator('output').textContent(), '276 px'); assert(await row.locator('button').isHidden()); await q.waitForFunction(w => document.querySelector('#side').offsetWidth === w, was); await q.close()
+  })
   await test('settings: fade between songs; an old weak preset becomes the strong one', async () => {
     const q = await open('?oldbass'); await q.waitForFunction(() => calls.some(c => c[0] === 'set_eq')); assert.deepEqual((await last(q, 'set_eq'))[1].eq, { on: true, gains: [9, 8, 6, 3, 0, 0, 0, 0, 0, 0] })
     await go(q, '#/settings/sound', '[aria-label=Preset]'); const fade = q.locator('.opt:has-text("Fade between songs")'); assert.equal(await fade.locator('output').textContent(), 'Off'); await fade.locator('input').fill('6'); assert.equal(await fade.locator('output').textContent(), '6 s'); await shot(q, 'fade'); assert.deepEqual(await last(q, 'set_fade'), ['set_fade', { secs: 6 }]); await q.close()
