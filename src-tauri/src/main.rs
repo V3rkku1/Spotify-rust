@@ -42,7 +42,7 @@ impl Config {
 async fn status(sp: State<'_, Spotify>, p: State<'_, Soloist>, cfg: State<'_, Config>) -> Result<Value, ()> {
     let (client_id, logged_in) = sp.status();
     let s = cfg.get();
-    Ok(json!({"version": env!("CARGO_PKG_VERSION"), "client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "autostart": autostart::get("Kaiku"), "stand_in": cfg!(windows).then_some(s.stand_in), "game": cfg!(windows).then_some(s.game), "eq": p.eq.get(), "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
+    Ok(json!({"version": env!("CARGO_PKG_VERSION"), "client_id": client_id, "logged_in": logged_in, "soloist": s.exe(), "key": s.key, "normalization": s.normalization, "exclusive": s.exclusive, "volume": s.volume, "tray": s.tray, "autostart": autostart::get("Kaiku"), "stand_in": cfg!(windows).then_some(s.stand_in), "game": cfg!(windows).then_some(s.game), "eq": p.eq.get(), "fade": s.fade, "eq_ready": cfg!(windows), "os": std::env::consts::OS}))
 }
 
 #[tauri::command]
@@ -140,6 +140,12 @@ fn eq_levels(p: State<'_, Soloist>) -> [f32; 10] {
 fn set_eq(p: State<'_, Soloist>, cfg: State<'_, Config>, eq: eq::Eq, save: bool) -> Result<(), String> {
     p.eq.set(eq);
     if save { cfg.change(|s| s.eq = p.eq.get()).map(drop) } else { Ok(()) }
+}
+
+#[tauri::command]
+fn set_fade(p: State<'_, Soloist>, cfg: State<'_, Config>, secs: u8) -> Result<(), String> {
+    p.eq.set_fade(secs);
+    cfg.change(|s| s.fade = secs.min(12)).map(drop)
 }
 
 /// The window stays hidden until the page is drawn, or it opens as a white box.
@@ -410,7 +416,7 @@ fn main() {
             std::fs::create_dir_all(&dir)?;
             let file = dir.join("settings.json");
             let now: Settings = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-            let eq = now.eq;
+            let (eq, fade) = (now.eq, now.fade);
             // Again at every start, because Spotify's updates can make its shortcuts anew.
             if now.stand_in {
                 std::thread::spawn(|| stand_in::set(true));
@@ -422,6 +428,7 @@ fn main() {
             let h = app.handle().clone();
             let player = Soloist::new(dir.join("soloist"), Arc::new(move |v| drop(h.emit("player", v))));
             player.eq.set(eq);
+            player.eq.set_fade(fade);
             app.manage(player);
             // The slowest part, so only what the page needs comes before it. After a restart, the tray icon alone held it up by half a second.
             let w = tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?.build()?;
@@ -464,7 +471,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_autostart, set_stand_in, set_game, save_volume, set_eq, eq_levels, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
+            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_autostart, set_stand_in, set_game, save_volume, set_eq, set_fade, eq_levels, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")

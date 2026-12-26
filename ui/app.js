@@ -761,10 +761,11 @@ PAGES.settings = async to => {
   const sections = [
     group('sound', 'Sound',
       h('.opt', null, h('span', null, 'Sound on this computer', dot, state), h('span.bar', null, s.key && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),
-      opt('Best sound', 'Straight to your speakers: no mixing by Windows, no levelling, no equalizer. Other apps go silent while music plays', best),
+      opt('Best sound', 'Straight to your speakers: no mixing by Windows, no levelling, no equalizer, no fade. Other apps go silent while music plays', best),
       s.eq_ready && opt('Equalizer', s.exclusive ? 'No effect while exclusive audio output is on' : 'Pick a preset, or make your own', h('span.bar', null, preset, button('Adjust', equalizer), power)),
+      s.eq_ready && opt('Fade between songs', s.exclusive ? 'No effect while exclusive audio output is on' : 'Each song fades out, and the next one fades in', choose({ 0: 'Off', 2: '2 seconds', 4: '4 seconds', 6: '6 seconds', 8: '8 seconds', 12: '12 seconds' }, s.fade, act(v => invoke('set_fade', { secs: +v })))),
       opt('Volume levelling', 'Plays every track at a similar loudness', level),
-      opt('Exclusive audio output', 'Other apps go silent while music plays. The equalizer has no effect', alone)),
+      opt('Exclusive audio output', 'Other apps go silent while music plays. The equalizer and the fade have no effect', alone)),
     group('look', 'Look', everyday()),
     group('layout', 'Layout', opt('Show the now playing panel', 'On the right in wide windows', flip(!document.body.classList.contains('solo'), on => panel(!on))), opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)),
       list('Home, DJ and stats', 'layout'), list('Player', 'dock'), slide('Cover size', 'cards', ' px'), slide('Sidebar width', 'sidewidth', ' px'), slide('Now playing width', 'panelwidth', ' px'), opt('Hide parts', 'Choose what the sidebar, player and Home show', button('Choose', () => { location.hash = '#/theme/layout' }))),
@@ -786,9 +787,9 @@ PAGES.settings = async to => {
 // ---- equalizer
 const HZ = ['32', '64', '125', '250', '500', '1k', '2k', '4k', '8k', '16k']
 const CURVES = {
-  Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 'More bass': [6, 5, 4, 2, 0, 0, 0, 0, 0, 0], 'More treble': [0, 0, 0, 0, 0, 0, 2, 4, 5, 6], 'Clear voice': [-4, -3, -1, 1, 3, 4, 4, 2, 0, -1],
-  Lively: [5, 4, 2, 0, -1, -1, 0, 2, 4, 5], Warm: [3, 3, 3, 2, 1, 0, -1, -2, -3, -3], Rock: [4, 3, 2, 0, -1, 0, 2, 3, 3, 3], Pop: [-1, 1, 2, 2, 0, 1, 2, 2, 2, 1], Electronic: [6, 5, 2, 0, -2, 0, 1, 2, 4, 5],
-  'Hip hop': [6, 5, 3, 2, -1, -1, 1, 0, 2, 3], Acoustic: [2, 2, 2, 1, 1, 1, 2, 3, 2, 1], 'Small speakers': [-6, -2, 3, 4, 2, 0, 1, 2, 2, 1], 'Late night': [-5, -4, -2, 0, 1, 2, 1, 0, -2, -3],
+  Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 'Bass boost': [12, 12, 9, 3, -1, -1, 0, 0, 0, 0], 'More bass': [9, 8, 6, 3, 0, 0, 0, 0, 0, 0], 'More treble': [0, 0, 0, 0, 0, 0, 3, 6, 8, 9], 'Clear voice': [-6, -4, -1, 2, 5, 6, 6, 3, 0, -1],
+  Lively: [8, 6, 3, 0, -1, -1, 0, 3, 6, 8], Warm: [5, 5, 5, 3, 2, 0, -1, -3, -4, -4], Rock: [6, 5, 3, 0, -1, 0, 3, 5, 5, 5], Pop: [-1, 2, 3, 3, 0, 2, 3, 3, 3, 2], Electronic: [9, 8, 3, 0, -3, 0, 2, 3, 6, 8],
+  'Hip hop': [9, 8, 5, 3, -1, -1, 2, 0, 3, 5], Acoustic: [3, 3, 3, 2, 2, 2, 3, 5, 3, 2], 'Small speakers': [-9, -3, 5, 6, 3, 0, 2, 3, 3, 2], 'Late night': [-7, -6, -3, 0, 2, 3, 2, 0, -3, -4],
 }
 let eq = { on: false, gains: CURVES.Flat }
 const ownCurves = () => JSON.parse(localStorage.curves ?? '{}'), curves = () => ({ ...CURVES, ...ownCurves() })
@@ -1107,6 +1108,9 @@ loadTheme().catch(() => {}) // a theme without its files still works
 const st = await invoke('status')
 rememberVolume(st.volume)
 eq = st.eq; showEq()
+// Presets were a third weaker up to 0.16. Whoever wears one gets the stronger one.
+const stronger = !curveName() && Object.values(CURVES).find(c => c.join() === eq.gains.map(g => Math.round(g * 1.5)).join())
+if (stronger) act(setEq)({ ...eq, gains: [...stronger] })
 if (st.key) act(startEngine)()
 if (st.logged_in) try { await begin() } catch (e) { if (e.status !== 401) page.replaceChildren(empty(e.message ?? String(e), h('button.quiet', { onclick: act(begin) }, 'Try again'))) }
 if (!st.logged_in || localStorage.setup !== 'done') act(setup)()

@@ -43,11 +43,13 @@ pub struct Settings {
     /// Go quiet while a game fills the screen.
     pub game: bool,
     pub eq: crate::eq::Eq,
+    /// Seconds each song fades at its end. 0 is off.
+    pub fade: u8,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { soloist: None, fetched: 0, key: false, normalization: "auto".into(), exclusive: false, volume: None, tray: true, stand_in: false, game: false, eq: Default::default() }
+        Self { soloist: None, fetched: 0, key: false, normalization: "auto".into(), exclusive: false, volume: None, tray: true, stand_in: false, game: false, eq: Default::default(), fade: 0 }
     }
 }
 
@@ -201,7 +203,9 @@ impl Soloist {
             crate::eq::Live::start(pid, self.eq.clone(), self.data.join("volume-lowered"), move |e| emit(json!({"type": "error", "message": e})))
         });
         let (tx, rx) = mpsc::unbounded_channel();
-        let task = tokio::spawn(run(child, port, rx, self.emit.clone()));
+        let (eq, emit) = (self.eq.clone(), self.emit.clone());
+        let told: Emit = Arc::new(move |e| { eq.hear(&e); emit(e) });
+        let task = tokio::spawn(run(child, port, rx, told));
         *running = Some(Running {
             tx,
             task,

@@ -1,7 +1,8 @@
 //! Kaiku's own equalizer. Soloist plays straight to Windows, so its sound is recorded from Windows
-//! (only Soloist's, never other apps'), filtered, and played by Kaiku. Nothing is saved.
+//! (only Soloist's, never other apps'), filtered, and played by Kaiku. Nothing is saved. Songs fade here too.
 #![cfg_attr(not(windows), allow(dead_code))] // Linux is only for development
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::{collections::VecDeque, f64::consts::PI, sync::Mutex, time::{Duration, Instant}};
 
 /// Frames a second when the speakers' own rate doesn't work.
@@ -21,7 +22,60 @@ pub struct Eq {
 
 /// The settings the audio thread follows while it runs.
 #[derive(Default)]
-pub struct Control(Mutex<Eq>, Mutex<Meter>);
+pub struct Control(Mutex<Eq>, Mutex<Meter>, Mutex<Fade>);
+
+/// Songs fade out at their end and in at their start. Without overlap: Soloist only sends one song at a time.
+#[derive(Default)]
+struct Fade {
+    secs: f64,
+    song: Option<Song>,
+}
+
+/// How long the song is and where it was, all in ms.
+#[derive(Clone, Copy)]
+struct Song {
+    len: f64,
+    pos: f64,
+    at: f64,
+    speed: f64,
+}
+
+fn clock() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.
+}
+
+impl Fade {
+    fn gain(&self, now: f64) -> f32 {
+        let Some(s) = self.song.filter(|_| self.secs > 0.) else { return 1. };
+        let (pos, out) = (s.pos + (now - s.at) * s.speed, (self.secs * 1000.).min(s.len / 4.));
+        let left = s.len - pos;
+        // Past the end without news of the next song: never stay silent because of that.
+        if left < -1500. {
+            return 1.;
+        }
+        // The start comes back quicker, or there would be a hole between songs.
+        ((left / out).min(pos / (out / 3.)).clamp(0., 1.) * PI / 2.).sin() as f32
+    }
+    /// Follows what Soloist says about the song.
+    fn hear(&mut self, e: &Value, now: f64) {
+        let len = |item: &Value| item["decorations"]["playback"]["duration_ms"].as_f64().filter(|l| *l > 0. && item["entity_type"] == "track");
+        let place = |song: &mut Option<Song>| {
+            if let (Some(s), Some(pos)) = (song, e["position"]["position_ms"].as_f64()) {
+                (s.pos, s.at, s.speed) = (pos, e["position"]["timestamp_ms"].as_f64().unwrap_or(now), e["position"]["speed"].as_f64().unwrap_or(1.));
+            }
+        };
+        match e["type"].as_str() {
+            Some("playback_state") => {
+                self.song = len(&e["item"]).filter(|_| e["is_active"] == true).map(|len| Song { len, pos: 0., at: now, speed: 0. });
+                place(&mut self.song);
+            }
+            Some("track_changed") => self.song = len(&e["item"]).map(|len| Song { len, pos: 0., at: now, speed: 1. }),
+            Some("position_sync") => place(&mut self.song),
+            Some("engine") => self.song = None,
+            _ => {}
+        }
+    }
+}
 
 /// How loud each band is, in dB. Only measured while someone looks.
 #[derive(Default)]
@@ -41,6 +95,20 @@ impl Control {
     }
     pub fn get(&self) -> Eq {
         *self.0.lock().unwrap()
+    }
+    /// Seconds; 0 is off.
+    pub fn set_fade(&self, secs: u8) {
+        self.2.lock().unwrap().secs = secs.min(12) as f64;
+    }
+    pub fn hear(&self, event: &Value) {
+        self.2.lock().unwrap().hear(event, clock());
+    }
+    fn fade(&self) -> f32 {
+        self.2.lock().unwrap().gain(clock())
+    }
+    /// Whether the sound has to go through Kaiku.
+    fn needed(&self) -> bool {
+        self.get().on || self.2.lock().unwrap().secs > 0.
     }
     pub fn levels(&self) -> [f32; 10] {
         let mut m = self.1.lock().unwrap();
@@ -174,11 +242,12 @@ impl Filter {
         }
     }
 
-    /// The level that makes music sound as loud as without the equalizer. Peaks are the limiter's job:
-    /// turning everything down far enough for them made each preset up to 7 dB quieter.
+    /// Makes up half of what the bands add: all of it hid the bass that was asked for, none is far too loud.
+    /// Peaks are the limiter's job: turning everything down far enough for them made each preset up to 7 dB quieter.
     fn even_level(&self) -> f64 {
         let power = BANDS.iter().zip(WEIGHTS).map(|(&f, w)| w * self.bands.iter().map(|b| b.power(f, self.rate)).product::<f64>()).sum::<f64>();
-        (WEIGHTS.iter().sum::<f64>() / power).sqrt()
+        let even = (WEIGHTS.iter().sum::<f64>() / power).sqrt();
+        if even < 1. { even.sqrt() } else { even }
     }
 
     /// Filters stereo samples in place, gliding to new gains so that moving a slider doesn't click.
@@ -259,7 +328,7 @@ mod live {
                 let _ = unsafe { AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut 0) };
                 let mut fails = 0;
                 while !ended.load(Ordering::Relaxed) {
-                    if !control.get().on {
+                    if !control.needed() {
                         if marker.exists() && restore(pid) {
                             let _ = std::fs::remove_file(&marker);
                         }
@@ -278,8 +347,9 @@ mod live {
                         // A changed or unplugged device ends the stream: open a new one.
                         fails = if began.elapsed() > Duration::from_secs(10) { 1 } else { fails + 1 };
                         if fails == 4 {
-                            report(format!("The equalizer can't run: {e}"));
+                            report(format!("The equalizer and the fade can't run: {e}"));
                             control.set(Eq { on: false, ..control.get() });
+                            control.set_fade(0);
                             fails = 0;
                         }
                         std::thread::sleep(Duration::from_millis(500));
@@ -390,12 +460,12 @@ mod live {
         let (mut filter, mut spectrum) = (Filter::new(rate), Spectrum::new(rate));
         let mut down = Ducked { pid, sliders: vec![], user: 1., searched: Instant::now() - Duration::from_secs(1) };
         let (mut bytes, mut sound, mut out) = (std::collections::VecDeque::new(), Vec::<f32>::new(), Vec::<u8>::new());
-        let (mut held, mut checked, mut fade) = (false, Instant::now(), 0f32);
+        let (mut held, mut checked, mut fade, mut song) = (false, Instant::now(), 0f32, 1f32);
         input.start_stream()?;
         output.start_stream()?;
         while !ended.load(Ordering::Relaxed) {
             let eq = control.get();
-            if !eq.on {
+            if !control.needed() {
                 break;
             }
             let _ = ready.wait_for_event(100); // times out while nothing plays
@@ -422,7 +492,13 @@ mod live {
                 fade = if safe { (fade + 50. / rate as f32).min(1.) } else { 0. };
                 *s = if safe { *s / DUCK * down.user * fade } else { 0. };
             }
-            filter.process(&mut sound, &eq.gains);
+            filter.process(&mut sound, if eq.on { &eq.gains } else { &[0.; 10] });
+            // Glides, so a jump inside the song doesn't click.
+            let to = control.fade();
+            for frame in sound.chunks_exact_mut(2) {
+                song += (to - song) / (0.03 * rate as f32);
+                frame.iter_mut().for_each(|s| *s *= song);
+            }
             if control.watched() {
                 control.heard(spectrum.run(&sound));
             }
@@ -616,15 +692,15 @@ mod tests {
     }
 
     #[test]
-    fn as_loud_with_as_without() {
+    fn a_bit_louder_never_quieter() {
         // Ten tones as loud as in typical music, and Kaiku's presets.
         let music: Vec<f32> = (0..96000).flat_map(|i| [(BANDS.iter().zip(WEIGHTS).map(|(f, w)| 0.12 * w.sqrt() * (2. * PI * f * i as f64 / RATE + f).sin()).sum::<f64>()) as f32; 2]).collect();
         let power = |s: &[f32]| s[96000..].iter().map(|x| (*x as f64).powi(2)).sum::<f64>();
-        for gains in [[6., 5., 4., 2., 0., 0., 0., 0., 0., 0.], [0., 0., 0., 0., 0., 0., 2., 4., 5., 6.], [-4., -3., -1., 1., 3., 4., 4., 2., 0., -1.], [5., 4., 2., 0., -1., -1., 0., 2., 4., 5.], [-6., -2., 3., 4., 2., 0., 1., 2., 2., 1.]] {
+        for gains in [[12., 12., 9., 3., -1., -1., 0., 0., 0., 0.], [9., 8., 6., 3., 0., 0., 0., 0., 0., 0.], [0., 0., 0., 0., 0., 0., 3., 6., 8., 9.], [-6., -4., -1., 2., 5., 6., 6., 3., 0., -1.], [-7., -4., -3., 0., 2., 3., 2., 0., -3., -4.]] {
             let (mut f, mut s) = (Filter::new(RATE), music.clone());
             f.process(&mut s, &gains);
             let db = 10. * (power(&s) / power(&music)).log10();
-            assert!(db.abs() < 0.8, "{gains:?}: {db:.1} dB");
+            assert!(db > -0.8 && db < 6., "{gains:?}: {db:.1} dB");
         }
     }
 
@@ -648,9 +724,9 @@ mod tests {
             let (a, b) = s.split_at_mut(48000);
             filter.process(a, &[0.; 10]);
             filter.process(b, &[12.; 10]);
-            // Louder steps than the tone's own slope would be heard as clicks.
+            // Louder steps than the tone's own slope would be heard as clicks. The limiter turning down makes it a bit steeper.
             let step = s.chunks(2).map(|c| c[0]).collect::<Vec<_>>().windows(2).map(|w| (w[1] - w[0]).abs()).fold(0., f32::max);
-            assert!((step as f64) < 2. * PI * f / RATE * 1.3, "{f} Hz: {step}");
+            assert!((step as f64) < 2. * PI * f / RATE * 1.5, "{f} Hz: {step}");
             assert!(s.iter().all(|x| x.abs() <= 1.));
         }
     }
@@ -665,6 +741,27 @@ mod tests {
         assert_eq!(c.levels(), [SILENT; 10]);
         c.heard(l);
         assert!(c.watched() && c.levels() == l);
+    }
+
+    #[test]
+    fn songs_fade_at_both_ends() {
+        let item = |len| serde_json::json!({"entity_type": "track", "decorations": {"playback": {"duration_ms": len}}});
+        let state = |pos| serde_json::json!({"type": "playback_state", "is_active": true, "item": item(200_000), "position": {"position_ms": pos, "timestamp_ms": 1000, "speed": 1}});
+        let mut f = Fade { secs: 6., song: None };
+        assert_eq!(f.gain(0.), 1.);
+        f.hear(&state(100_000), 1000.);
+        assert_eq!(f.gain(1000.), 1.);
+        assert!((f.gain(98_000.) - 0.707).abs() < 0.01 && f.gain(101_000.) < 0.01, "half gone 3 s before the end");
+        assert_eq!(f.gain(103_000.), 1., "no news: play on");
+        f.hear(&serde_json::json!({"type": "track_changed", "item": item(180_000)}), 101_000.);
+        assert!(f.gain(101_000.) < 0.01 && f.gain(102_000.) > 0.7 && f.gain(103_100.) == 1.);
+        // Off, a podcast, or music on another device: untouched.
+        f.hear(&serde_json::json!({"type": "track_changed", "item": {"entity_type": "episode", "decorations": {"playback": {"duration_ms": 9000}}}}), 0.);
+        assert_eq!(f.gain(0.), 1.);
+        f.hear(&state(0), 1000.);
+        assert!(f.gain(1000.) < 0.01);
+        f.secs = 0.;
+        assert_eq!(f.gain(1000.), 1.);
     }
 
     #[test]

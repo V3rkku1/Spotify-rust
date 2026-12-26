@@ -18,7 +18,8 @@ A Windows music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 - **DJ**: sets from your favorites, throwbacks, liked songs and new releases, a voice between them, and requests like "90s rock", an artist, a song or a playlist. It follows simple rules, not an AI model
 - **Stats**: top artists and tracks for 4 weeks, 6 months or a year, saved as a playlist in one click; recent plays
 - **Theme maker**: ready-made themes (Liquid glass, clear lenses that bend the covers sliding under them, Aurora, a quiet dark look with slow light in the song's colors and soft motion, Paper, a printed page, Graphite, Silver, Cyberpunk, Idol stage, Old school, Terminal and more) and tools to make your own: colors, the song cover or your own picture or video behind the app, panels, fonts, moving backgrounds, click effects, a sticker, a mouse pointer, interface sounds and CSS. Let the colors follow the song, undo any change, and hide any part you don't use. Share a theme as one file. Ctrl + Shift + R brings the standard look back
-- **Equalizer**: built in, 10 bands you can draw with the mouse over the live music, 13 presets and your own, with a switch in Settings, only for Kaiku's music
+- **Equalizer**: built in, 10 bands you can draw with the mouse over the live music, 14 presets and your own, with a switch in Settings, only for Kaiku's music
+- **Fade between songs**: 2 to 12 seconds, in Settings. Each song fades out and the next one fades in, without playing both at once
 - **Picks up where you left off**: volume, song and position are kept between starts
 - Tips on every icon button with its keyboard shortcut, `?` for all shortcuts, Ctrl+F to find a song in a list, and Undo after removing songs, hearts or playlists
 - Side panels you can drag wider, narrower or hide, full-screen player, a screensaver with the cover and the time, tray icon that keeps music playing, a gaming mode that rests while a game fills the screen and gives you music keys inside it, a switch to start with Windows, and one that makes your Spotify shortcuts open Kaiku
@@ -39,7 +40,7 @@ Soloist builds stop working after 90 days, so Kaiku replaces its copy after 60. 
 
 ## What Spotify doesn't let other apps do
 
-Its own lyrics and AI DJ, downloads, Discover Weekly and other made-for-you mixes, radio, Jam, friend activity, music videos and crossfade have no public API.
+Its own lyrics and AI DJ, downloads, Discover Weekly and other made-for-you mixes, radio, Jam, friend activity, music videos and true crossfade (two songs at once) have no public API.
 
 Removing a track from a playlist removes every copy of it in that playlist; the API has no per-position removal.
 
@@ -57,7 +58,7 @@ Every push tests the app on Windows. A push to `main` also puts the setup file i
 
 ### How the equalizer works
 
-Soloist has no equalizer and plays straight to Windows. While the equalizer is on, Kaiku turns Soloist's own output down to -80 dB in Windows' volume mixer, records only Soloist's sound from Windows, filters it and plays it. That adds about 40 ms. Nothing is saved, and other apps aren't recorded. If the recorded sound is louder than turned-down sound can be, Kaiku stays silent, so a mistake can't become a loud burst. It needs Windows 10 version 2004 or newer.
+Soloist has no equalizer and plays straight to Windows. While the equalizer or the fade is on, Kaiku turns Soloist's own output down to -80 dB in Windows' volume mixer, records only Soloist's sound from Windows, filters it and plays it. That adds about 40 ms. Nothing is saved, and other apps aren't recorded. If the recorded sound is louder than turned-down sound can be, Kaiku stays silent, so a mistake can't become a loud burst. It needs Windows 10 version 2004 or newer.
 
 `cargo test -- --ignored live_sound` checks it on a real or virtual sound device; CI does this on every push.
 
