@@ -3,7 +3,8 @@ import { tint } from './glass.js'
 import { lyricsPage, lyricsCard } from './lyrics.js'
 import { DEFAULTS, clean, prefs, look, loadTheme, themePage, turnPage, fly, morph, morphs, gallery, everyday, slide, list, opt, group, flip, choose } from './theme.js'
 import { djPage, djName, mix, find } from './dj.js'
-import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices, played } from './player.js'
+import { once } from './find.js'
+import { S, engine, play, queueAdd, toggle, skip, seek, volume, like, mute, position, until, latest, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices, played } from './player.js'
 
 let me = {}
 const page = $('#page')
@@ -158,7 +159,7 @@ function subtitle(x) {
 const playMenu = x => [['Play', () => play({ context: x.uri }), 'play'], /^(playlist|album|artist)$/.test(x.type) && ['Shuffle', () => play({ context: x.uri, shuffle: true }), 'shuffle'], x.type + 's' in KINDS && pinItem(x)]
 function card(x) {
   const loose = x.type === 'track' || x.type === 'episode'
-  const go = act(() => play(loose ? { uris: [x.uri] } : { context: x.uri }))
+  const go = act(() => x.type === 'track' ? playLike(x) : play(loose ? { uris: [x.uri] } : { context: x.uri }))
   const href = hrefOf(loose ? (x.album ?? x.show)?.uri : x.uri)
   return h(x.type === 'artist' ? '.card.round' : '.card', { oncontextmenu: e => { e.preventDefault(); menu([e.clientX, e.clientY], loose ? trackMenu(norm(x)) : [...playMenu(x), x.owner?.id !== me.id && ['Save to library', async () => { await setSaved(x.uri, true); toast('Saved to your library') }, 'heart'], '-', ...share(x.uri)]) } },
     h('a', { href }, pic(x.images ?? x.album?.images, 300), h('b', { title: x.name }, x.name), h('p', null, subtitle(x))),
@@ -375,7 +376,7 @@ const PAGES = {
       return a
     }))]
     const chips = h('.bar', null, Object.entries({ all: 'All', ...TYPES }).map(([k, v]) => h('a.chip', { href: `#/search/${k}/${enc(q)}`, 'aria-current': k === type ? 'page' : null }, v)))
-    const songs = (items, start = 0) => { const t = items.map(norm); return rows(t, start, { each: (_, i) => ({ onplay: () => play({ uris: t.slice(i - start).map(x => x.uri) }) }) }) }
+    const songs = (items, start = 0) => { const t = items.map(norm); return rows(t, start, { each: (_, i) => ({ onplay: () => t[i - start].uri.startsWith('spotify:track:') ? playLike(t[i - start]) : play({ uris: t.slice(i - start).map(x => x.uri) }) }) }) }
     if (type !== 'all') {
       const list = type === 'track' || type === 'episode'
       return [chips, pager(list ? h('div') : h('.grid'), `/search?q=${enc(q)}&type=${type}&limit=10`, r => r[type + 's'], (items, n) => list ? songs(items, n) : items.map(card))]
@@ -537,7 +538,7 @@ const PAGES = {
     const head = [h('h1', null, 'Your stats'), h('.bar', null, Object.entries(RANGES).map(([k, v]) => h('a.chip', { href: `#/stats/${k}`, 'aria-current': k === range ? 'page' : null }, v)))]
     if (range === 'recent') {
       const r = await get('/me/player/recently-played?limit=50', 1)
-      return [...head, ...r.items.map(i => { const t = norm(i.track); return row(t, '', { onplay: () => play({ uris: [t.uri] }), heart: h('span.dim', null, new Date(i.played_at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })) }) })]
+      return [...head, ...r.items.map(i => { const t = norm(i.track); return row(t, '', { onplay: () => playLike(t), heart: h('span.dim', null, new Date(i.played_at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })) }) })]
     }
     const [artists, tracks] = await Promise.all(['artists?limit=20', 'tracks?limit=50'].map(k => get(`/me/top/${k}&time_range=${range}`, 60)))
     const t = tracks.items.map(norm), uris = t.map(x => x.uri)
@@ -562,6 +563,28 @@ async function sample(path, size) {
   return (await Promise.all(mix(Array.from({ length: Math.ceil(total / size) }, (_, i) => i)).slice(0, 2).map(p => get(`${path}&offset=${p * size}`)))).flatMap(r => r.items)
 }
 const shuffleLiked = async () => play({ uris: mix(await sample('/me/tracks?limit=50', 50)).map(i => i.track.uri), shuffle: false })
+/** Songs of the same genre and time, with one by the same artist after every three. Without a known genre, the artist's own. */
+async function similar(t) {
+  const a = t.artists[0], year = +t.album?.release_date?.slice(0, 4), songs = (q, ...from) => Promise.all(from.map(o => find(q, o).catch(() => []))).then(r => r.flat())
+  const genres = (await get(`/artists/${a.id ?? idOf(a.uri)}`, 1440).catch(() => null))?.genres ?? []
+  const [own, others] = await Promise.all([songs(`artist:"${a.name.replaceAll('"', '')}"`, ...genres.length ? [0] : [0, 10, 20]),
+    Promise.all(genres.slice(0, 2).map(g => songs(`genre:"${g}"${year ? ` year:${year - 5}-${year + 5}` : ''}`, 0, 10))).then(r => mix(r.flat()))])
+  const fits = list => once(list).filter(x => x.uri !== t.uri && x.name !== t.name), mine = fits(own)
+  return [...new Set((others.length ? fits(others).flatMap((x, i) => i % 3 === 2 && mine.length ? [x, mine.shift()] : [x]) : mine).map(x => x.uri))]
+}
+let goesOn = true // Spotify adds similar songs after a single one, unless the account or device has that off
+async function playLike(t) {
+  const more = async () => [t.uri, ...await similar(t).catch(() => [])]
+  if (!goesOn) return play({ uris: await more(), shuffle: false })
+  S.queue = []
+  await play({ uris: [t.uri], shuffle: false })
+  const mine = latest(), still = () => mine === latest() && S.playing && S.item?.uri === t.uri
+  if (!await until(still, 8e3) || await until(() => !still() || S.queue.some(q => q.uri !== t.uri && q.source !== 'queue'), 3e3)) return
+  const uris = await more()
+  if (!still() || uris.length < 2) return
+  goesOn = false
+  await play({ uris, shuffle: false, from: position() })
+}
 /** Up to 75 of the playlist's songs, with one that fits after every three: same artists, or their genres. */
 async function smartShuffle(path) {
   const own = mix(await sample(path, 100)).map(i => i.item ?? i.track).filter(t => t?.artists?.[0]?.id).slice(0, 75), has = new Set(own.map(t => t.uri))

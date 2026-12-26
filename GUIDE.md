@@ -9,6 +9,7 @@ A Windows music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 - **Play** on this computer (up to lossless) or on any Spotify Connect device; switch devices, queue, shuffle, repeat, seek, volume, volume levelling, exclusive output, one switch for the best sound
 - **Library**: playlists, liked songs, albums, artists, podcasts, saved episodes, audiobooks
 - **Playlists**: create, edit, cover image, reorder by dragging, add, remove, delete, filter, sort. Smart shuffle mixes in songs that fit, and Kaiku asks before adding a song twice
+- **More like this**: a song played from search goes on with similar music, not the other results. Spotify picks it, or Kaiku by genre and years when Spotify doesn't
 - **Select several songs** with Ctrl, Shift or Ctrl + A, then play, queue, add, save or remove them together
 - **What's new**: the last 3 months of releases by the artists you follow, checked twice a day at most (the first 150 artists)
 - **Sidebar**: right-click to pin, sort by recently played or A to Z

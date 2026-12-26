@@ -31,7 +31,7 @@ export async function startEngine(fresh = false) {
 }
 /** The player needs a few seconds after Kaiku opens. True while it's worth waiting for. */
 const coming = () => !engine.paired && (launching || engine.state === 'starting' || engine.state === 'running' && !!(localStorage.paired ?? localStorage.setup))
-const until = (ok, ms) => new Promise(done => {
+export const until = (ok, ms) => new Promise(done => {
   const end = v => { removeEventListener('playing', check); clearTimeout(timer); done(v) }, check = () => { if (ok()) end(true) }
   const timer = setTimeout(() => end(false), ms)
   addEventListener('playing', check); check()
@@ -195,6 +195,7 @@ const soon = () => { if (!S.local) setTimeout(poll, 600) }
 
 /** play({context, offset}) for albums and playlists; play({uris}) for loose tracks. */
 let asked = 0
+export const latest = () => asked
 export async function play({ context, offset, uris, shuffle, from }) {
   const mine = ++asked, to = await target()
   if (mine !== asked) return // something else was picked while the player started

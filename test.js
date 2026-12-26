@@ -397,6 +397,17 @@ function fake() {
     await q.focus('#page'); await q.keyboard.press('Shift+?'); await q.waitForSelector('#set-keys:not([hidden]) >> text=Find in a list')
     await q.context().setOffline(true); await q.waitForSelector('#offline:not([hidden])'); await q.context().setOffline(false); await q.waitForSelector('#offline', { state: 'hidden' }); await q.close()
   })
+  await test('a song from search goes on with similar music, not the other results', async () => {
+    const q = await open(); await q.waitForFunction(() => /This PC/.test(document.querySelector('#device').textContent)); await go(q, '#/search/track/gold', '#page .track')
+    const puts = () => q.evaluate(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/play')).map(c => c[1].body)), plays = (i, ms) => q.evaluate(([i, ms]) => fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(i), position: { position_ms: ms, timestamp_ms: Date.now(), speed: 1 }, volume: 50, options: { shuffle: false, repeat: 'off' } }), [i, ms])
+    // Spotify adds its own: nothing else is needed.
+    await q.click('#page .track >> nth=0 >> .num'); await q.waitForFunction(() => calls.some(c => c[1]?.path?.startsWith('/me/player/play'))); await plays(0, 0)
+    await q.evaluate(() => fire('player', { type: 'queue_changed', upcoming: [{ item: entity(5), source: 'autoplay' }] })); await q.waitForTimeout(3500); assert.deepEqual((await puts()).map(b => b.uris), [['spotify:track:t0']])
+    // It adds nothing: Kaiku does, and the song plays on from where it is.
+    await q.click('#page .track >> nth=1 >> .num'); await q.waitForFunction(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/play')).length === 2); await plays(1, 20000)
+    await q.waitForFunction(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/play')).length === 3); const b = (await puts())[2]
+    assert.equal(b.uris[0], 'spotify:track:t1'); assert(b.uris.length > 5 && new Set(b.uris).size === b.uris.length, b.uris.length); assert(b.position_ms >= 22000, b.position_ms); assert(await q.evaluate(() => calls.some(c => decodeURIComponent(c[1]?.path ?? '').includes('genre:"dream pop" year:2020-2030')))); await q.close()
+  })
   await test('undo: removed songs go back where they were, and a removed heart returns', async () => {
     const q = await open(); await q.waitForSelector('.card'); await go(q, '#/playlist/p0', '#page .track')
     const at = i => q.locator('#page .track').nth(i).locator('.len'); await at(2).click({ modifiers: ['Control'] }); await at(3).click({ modifiers: ['Control'] }); await at(6).click({ modifiers: ['Control'] })

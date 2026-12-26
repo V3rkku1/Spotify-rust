@@ -32,7 +32,7 @@ export function style(q) {
 const search = (q, type, offset = 0) => get(`/search?q=${encodeURIComponent(q)}&type=${type}&limit=10&offset=${offset}`, 60)
 const items = r => (r?.items ?? []).filter(Boolean)
 const pages = async (q, n = 3) => (await Promise.all(Array.from({ length: n }, (_, i) => search(q, 'track', i * 10).catch(() => null)))).flatMap(r => items(r?.tracks))
-const once = tracks => [...new Map(tracks.filter(t => t.is_playable !== false).map(t => [title(t.name) + t.artists[0]?.id, t])).values()].slice(0, 25)
+export const once = tracks => [...new Map(tracks.filter(t => t.is_playable !== false).map(t => [title(t.name) + t.artists[0]?.id, t])).values()].slice(0, 25)
 const songsBy = async a => once((await pages(`artist:"${a.name}"`)).filter(t => t.artists.some(x => x.id === a.id)))
 
 const KIND = {
