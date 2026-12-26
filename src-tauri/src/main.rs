@@ -423,10 +423,10 @@ fn main() {
             let player = Soloist::new(dir.join("soloist"), Arc::new(move |v| drop(h.emit("player", v))));
             player.eq.set(eq);
             app.manage(player);
+            // The slowest part, so only what the page needs comes before it. After a restart, the tray icon alone held it up by half a second.
+            let w = tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?.build()?;
             #[cfg(not(target_os = "linux"))]
             tray(app)?;
-            // Last, because it waits for the browser engine. Everything above goes on meanwhile.
-            let w = tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?.build()?;
             #[cfg(windows)]
             {
                 let h = app.handle().clone();
