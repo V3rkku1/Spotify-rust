@@ -479,6 +479,11 @@ function fake() {
     await q.evaluate(() => { window.unlisted = true }); await q.click('#page .track >> nth=5 >> .num'); await wait(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))[1].body.uris?.[0] === 'spotify:track:t5')
     await q.reload(); await q.waitForSelector('.card, .track'); assert.equal(await q.getAttribute('#shuffle', 'aria-pressed'), 'true'); await q.close()
   })
+  await test('liked songs are a playlist: sidebar, Home and Library', async () => {
+    const q = await open(), at = '#shelf .item >> nth=0'; await q.waitForSelector('.lists .card'); await q.waitForSelector('#shelf .item'); assert(await q.locator(at).isVisible()); assert.match(await q.locator(at).textContent(), /^Liked songs/); assert.match(await q.locator('.lists .card').first().textContent(), /^Liked songs/)
+    await q.waitForFunction(() => /This PC/.test(document.querySelector('#device').textContent)); await q.locator('.lists .card').first().hover(); await shot(q, 'liked'); await q.locator('.lists .card .go').first().click(); await q.waitForFunction(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))?.[1].body.context_uri === 'spotify:user:me:collection')
+    await go(q, '#/library/playlists', '#page .card'); await q.waitForFunction(() => document.querySelectorAll('#page .card').length === 5); await shot(q, 'liked2'); await q.click('#page .card.liked a'); await q.waitForSelector('.hero.liked'); assert.equal(await q.locator('#shelf [aria-current]').textContent(), 'Liked songsYour saved tracks'); await q.close()
+  })
   await test('size sliders show their default and go back to it', async () => {
     const q = await open(); await go(q, '#/settings/layout', '#set-layout'); const row = q.locator('#set-layout .opt.slide:has-text("Sidebar width")'), side = () => q.evaluate(() => document.querySelector('#side').offsetWidth), was = await side()
     assert.match(await row.textContent(), /Default: 276 px/); assert(await row.locator('button').isHidden())

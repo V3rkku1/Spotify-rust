@@ -214,7 +214,7 @@ function pager(box, first, read, render) {
         box.append(...nodes[0]?.matches('.track') ? lumps(nodes) : nodes)
       }
       n += r.items.length
-      if (!n) box.replaceWith(empty('Nothing here yet.'))
+      if (!n && !box.firstChild) box.replaceWith(empty('Nothing here yet.'))
     } catch (e) {
       const retry = h('button.quiet', { onclick: () => { end.replaceChildren(wait()); watch.observe(end) } }, 'Try again')
       watch.unobserve(end)
@@ -354,7 +354,7 @@ const PAGES = {
     if ([recent, lists, artists, tracks, fresh].every(r => r.status === 'rejected')) throw recent.reason
     return [h('h1.hello', null, `${hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}${me.display_name ? `, ${me.display_name}` : ''}`),
       recents.size > 0 && h('section.recent', null, h('h2', null, 'Jump back in', h('a', { href: '#/stats/recent' }, 'See all')), h('.tiles', null, [...recents.values()].map(card))),
-      section('Your playlists.lists', val(lists, r => r.items.slice(0, 20)), '#/library/playlists'),
+      section('Your playlists.lists', [{}], '#/library/playlists', h('.grid.row1', null, likedCard(), val(lists, r => r.items.slice(0, 20)).filter(Boolean).map(card))),
       section('On repeat this month.repeat', val(tracks, r => r.items), '#/stats/short_term'),
       section('Your artists.artists', val(artists, r => r.items)),
       section('New albums.fresh', val(fresh, r => r.albums?.items))]
@@ -423,7 +423,7 @@ const PAGES = {
       extra = sorter(list)
     } else {
       const [, path, open = i => i] = TABS[tab]
-      list = pager(h('.grid'), path, r => r.artists ?? r, items => items.map(i => card(open(i))))
+      list = pager(h('.grid', null, tab === 'playlists' && likedCard()), path, r => r.artists ?? r, items => items.map(i => card(open(i))))
       if (tab === 'playlists') extra = h('button.solid', { onclick: () => editPlaylist() }, 'New playlist')
     }
     if (tab === 'tracks') {
@@ -584,6 +584,8 @@ async function playLiked(t, uris, shuffle) {
   const mine = latest(), moved = () => S.playing && S.item?.uri !== before
   if (t && t.uri !== before && await until(moved, 5e3) && mine === latest() && S.item.uri !== t.uri && S.item.name !== t.name) await play({ uris, shuffle: false })
 }
+const likedCard = () => h('.card.liked', null, h('a', { href: '#/library/tracks' }, pic(null, 300, 'heart'), h('b', null, 'Liked songs'), h('p', null, 'Your saved tracks')),
+  plays(h('button.go', { ariaLabel: 'Play Liked songs' }, icon('play', true)), liked(), async () => playLiked(null, (await get('/me/tracks?limit=50')).items.map(i => i.track.uri))))
 const shuffleLiked = async () => playLiked(null, mix(await sample('/me/tracks?limit=50', 50)).map(i => i.track.uri), true)
 /** Songs of the same genre and time, with one by the same artist after every three. Without a known genre, the artist's own. */
 async function similar(t) {
@@ -1128,7 +1130,7 @@ const quietly = () => lookForUpdate().catch(() => {}) // offline or no release y
 quietly()
 setInterval(quietly, 6 * 3600e3)
 
-$('#places').append(...[['home', '#/home', 'Home'], ['search', '#/search', 'Search'], ['orb', '#/dj', 'DJ'], ['bell', '#/new', 'What’s new'], ['stats', '#/stats/short_term', 'Your stats'], ['heart', '#/library/tracks', 'Liked songs']].map(([i, href, t]) => h('a.to-' + i, { href, ariaLabel: t }, icon(i), h('span', null, t))))
+$('#places').append(...[['home', '#/home', 'Home'], ['search', '#/search', 'Search'], ['orb', '#/dj', 'DJ'], ['bell', '#/new', 'What’s new'], ['stats', '#/stats/short_term', 'Your stats']].map(([i, href, t]) => h('a.to-' + i, { href, ariaLabel: t }, icon(i), h('span', null, t))))
 $('#places .to-search').onclick = e => { e.preventDefault(); $('#q').value = ''; $('#q').focus(); location.hash = '#/search' }
 look({})
 lyricsCard($('#verse'))
