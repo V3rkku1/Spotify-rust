@@ -53,6 +53,7 @@ function fake() {
     core: { invoke: async (cmd, a) => {
       calls.push([cmd, structuredClone(a)])
       if (cmd == 'player_start' && !location.search.includes('out')) setTimeout(() => { fire('player', { type: 'engine', state: 'running' }); setTimeout(() => fire('player', { type: 'auth_state', logged_in: true, is_active: !!window.active, device_name: 'Kaiku' }), 700) }, 100)
+      if (cmd == 'player_send' && a.cmd.command == 'play' && a.cmd.uri && !window.deaf) setTimeout(() => fire('player', { type: 'position_sync', position: { position_ms: 0, timestamp_ms: Date.now(), speed: 1 } }))
       if (cmd == 'save_volume') localStorage.fakeVolume = a.volume
       if (cmd == 'eq_levels') return [-20, -14, -18, -22, -25, -24, -28, -31, -36, -44]
       if (cmd == 'status') return { version: '1.2.3', volume: localStorage.fakeVolume && +localStorage.fakeVolume, client_id: '', logged_in: logged, soloist: '/opt/soloist', key: !location.search.includes('out'), normalization: 'auto', exclusive: false, tray: true, eq: calls.findLast(c => c[0] == 'set_eq')?.[1].eq ?? { on: location.search.includes('oldbass'), gains: location.search.includes('oldbass') ? [6, 5, 4, 2, 0, 0, 0, 0, 0, 0] : Array(10).fill(0) }, fade: 0, eq_ready: true, os: 'windows', autostart: !!calls.findLast(c => c[0] == 'set_autostart')?.[1].on, stand_in: false, game: !!calls.findLast(c => c[0] == 'set_game')?.[1].on }
@@ -265,7 +266,9 @@ function fake() {
     await p.fill('.settings input[type=search]', 'exclusive'); assert.equal(await p.locator('.opt:visible').count(), 1)
     await p.check('.opt:has-text("Exclusive") input'); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'auto', exclusive: true })
     await p.fill('.settings input[type=search]', 'best sound'); const best = p.locator('.opt:has-text("Best sound") input'); assert(!await best.isChecked()); await best.check(); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'off', exclusive: true })
-    await best.uncheck(); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'off', exclusive: false }); assert(!await p.locator('.opt:has-text("Exclusive") input').isChecked())
+    await best.uncheck(); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'auto', exclusive: true }); await p.fill('.settings input[type=search]', 'exclusive'); await p.uncheck('.opt:has-text("Exclusive") input')
+    // Other apps, the equalizer and the fade go on.
+    await p.fill('.settings input[type=search]', 'best sound'); await best.check(); assert.deepEqual((await last(p, 'player_options'))[1], { normalization: 'off', exclusive: false })
     await p.fill('.settings input[type=search]', ''); await p.click('[role=tab] >> text=Look'); await p.click('.settings .pairs [aria-label=Violet]'); await p.waitForSelector('.settings .pairs [aria-label=Violet][aria-pressed=true]'); await p.click('.looks >> text=Paper'); await p.waitForSelector('.looks [aria-pressed=true] >> text=Paper'); assert.equal(await p.$eval('.opt.wide', e => getComputedStyle(e).color), await p.$eval('body', e => getComputedStyle(e).color))
     await go(p, '#/home', '.card'); await shot(p, 'light')
     await p.setViewportSize({ width: 340, height: 600 }); assert(await p.isHidden('main')); assert(await p.isVisible('#play') && await p.isVisible('#mini') && await p.isVisible('#close')); await shot(p, 'mini')
@@ -398,16 +401,26 @@ function fake() {
     await q.focus('#page'); await q.keyboard.press('Shift+?'); await q.waitForSelector('#set-keys:not([hidden]) >> text=Find in a list')
     await q.context().setOffline(true); await q.waitForSelector('#offline:not([hidden])'); await q.context().setOffline(false); await q.waitForSelector('#offline', { state: 'hidden' }); await q.close()
   })
-  await test('a song from search goes on with similar music, not the other results', async () => {
+  // Waits for real seconds, so it runs next to the rest.
+  const radio = test('a song from search goes on with similar music, not the other results', async () => {
     const q = await open(); await q.waitForFunction(() => /This PC/.test(document.querySelector('#device').textContent)); await go(q, '#/search/track/gold', '#page .track')
-    const puts = () => q.evaluate(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/play')).map(c => c[1].body)), plays = (i, ms) => q.evaluate(([i, ms]) => fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(i), position: { position_ms: ms, timestamp_ms: Date.now(), speed: 1 }, volume: 50, options: { shuffle: false, repeat: 'off' } }), [i, ms])
+    const starts = () => q.evaluate(() => calls.filter(c => c[1]?.cmd?.uri || c[1]?.path?.startsWith('/me/player/play')).map(c => c[1].cmd?.uri ?? c[1].body.uris)), queued = () => q.evaluate(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/queue?uri=')).map(c => decodeURIComponent(c[1].path.split('=')[1])))
+    const plays = (i, ms) => q.evaluate(([i, ms]) => fire('player', { type: 'playback_state', status: 'playing', is_active: true, item: entity(i), position: { position_ms: ms, timestamp_ms: Date.now(), speed: 1 }, volume: 50, options: { shuffle: false, repeat: 'off' } }), [i, ms]), upcoming = list => q.evaluate(l => fire('player', { type: 'queue_changed', upcoming: l.map(([i, source]) => ({ item: entity(i), source })) }), list)
+    await plays(9, 0)
     // Spotify adds its own: nothing else is needed.
-    await q.click('#page .track >> nth=0 >> .num'); await q.waitForFunction(() => calls.some(c => c[1]?.path?.startsWith('/me/player/play'))); await plays(0, 0)
-    await q.evaluate(() => fire('player', { type: 'queue_changed', upcoming: [{ item: entity(5), source: 'autoplay' }] })); await q.waitForTimeout(3500); assert.deepEqual((await puts()).map(b => b.uris), [['spotify:track:t0']])
-    // It adds nothing: Kaiku does, and the song plays on from where it is.
-    await q.click('#page .track >> nth=1 >> .num'); await q.waitForFunction(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/play')).length === 2); await plays(1, 20000)
-    await q.waitForFunction(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/play')).length === 3); const b = (await puts())[2]
-    assert.equal(b.uris[0], 'spotify:track:t1'); assert(b.uris.length > 5 && new Set(b.uris).size === b.uris.length, b.uris.length); assert(b.position_ms >= 22000, b.position_ms); assert(await q.evaluate(() => calls.some(c => decodeURIComponent(c[1]?.path ?? '').includes('genre:"dream pop" year:2020-2030')))); await q.close()
+    await q.click('#page .track >> nth=0 >> .num'); await plays(0, 0); await upcoming([[5, 'autoplay']]); await q.waitForTimeout(3500); assert.deepEqual(await starts(), ['spotify:track:t0']); assert.equal(await q.locator('#upnext .track').count(), 1)
+    // It adds nothing: Kaiku does. The song itself is never started again.
+    await q.click('#page .track >> nth=1 >> .num'); await plays(1, 20000); await upcoming([]); await q.waitForFunction(() => document.querySelectorAll('#upnext .track').length > 5); assert(await q.evaluate(() => calls.some(c => decodeURIComponent(c[1]?.path ?? '').includes('genre:"dream pop" year:2020-2030'))))
+    await go(q, '#/queue', '#page .track >> nth=5'); const next = await q.$$eval('#page .track', t => t.map(x => x.dataset.uri)).then(u => u.filter(x => x !== 'spotify:track:t1')); assert.equal(new Set(next).size, next.length)
+    await q.waitForTimeout(5100); assert.deepEqual(await queued(), [], 'too early')
+    // Near its end one song joins the queue, and only one.
+    await plays(1, 175000); await q.waitForFunction(() => calls.some(c => c[1]?.path?.startsWith('/me/player/queue?uri=')), null, { timeout: 7000 }); const i = +next[0].match(/\d+$/)[0]; await upcoming([[i, 'queue']]); await q.waitForTimeout(5100); assert.deepEqual(await queued(), [next[0]]); assert.deepEqual(await starts(), ['spotify:track:t0', 'spotify:track:t1'])
+    // Next goes on with the rest as one list.
+    await plays(i, 0); await upcoming([]); await q.click('#next'); await q.waitForFunction(() => calls.some(c => c[1]?.path?.startsWith('/me/player/play'))); assert.deepEqual((await starts()).at(-1), next.slice(1)); await q.close()
+  })
+  const ignored = test('a player that ignores a song gets it through Spotify', async () => {
+    const q = await open(); await q.waitForFunction(() => /This PC/.test(document.querySelector('#device').textContent)); await q.evaluate(() => { window.deaf = true; fire('player', { type: 'auth_state', logged_in: true, is_active: true, device_name: 'Kaiku' }) }); await go(q, '#/search/track/gold', '#page .track')
+    await q.click('#page .track >> nth=2 >> .num'); await q.waitForFunction(() => calls.some(c => c[1]?.path?.startsWith('/me/player/play'))); assert.deepEqual((await last(q, '/me/player/play'))[1].body, { uris: ['spotify:track:t2'] }); await q.close()
   })
   await test('undo: removed songs go back where they were, and a removed heart returns', async () => {
     const q = await open(); await q.waitForSelector('.card'); await go(q, '#/playlist/p0', '#page .track')
@@ -506,7 +519,7 @@ function fake() {
     await p.waitForFunction(() => document.querySelector('[aria-label=Preset]')?.selectedOptions[0].textContent === 'My own mix')
   })
   await test('one click: play from the sidebar, add the song to a playlist, messages above dialogs', async () => {
-    await p.click('#shelf .item:has-text("Kitchen loud") .pic'); await p.waitForFunction(() => calls.findLast(c => c[1]?.path?.startsWith('/me/player/play'))?.[1].body?.context_uri === 'spotify:playlist:p1')
+    await p.click('#shelf .item:has-text("Kitchen loud") .pic'); await p.waitForFunction(() => calls.findLast(c => c[1]?.cmd?.uri)?.[1].cmd.uri === 'spotify:playlist:p1')
     await p.click('#keep'); await p.waitForSelector('#dlg >> text=Add to playlist'); await p.evaluate(() => import('./core.js').then(c => c.toast('Above')))
     await p.waitForTimeout(300); assert(await p.evaluate(() => { const t = document.querySelector('#toast'), r = t.getBoundingClientRect(); t.style.pointerEvents = 'auto'; document.querySelector('#dlg').style.height = '88vh'; const top = t.matches(':popover-open') && r.top < innerHeight; t.style.pointerEvents = ''; document.querySelector('#dlg').style.height = ''; return top })); await p.keyboard.press('Escape')
   })
@@ -541,12 +554,12 @@ function fake() {
     const asked = (await sets()).at(-1); await playing(asked[0], 1000); await p.waitForTimeout(700); await playing('x1000', 1000); await p.waitForSelector('text=Start the DJ')
   })
   await test('DJ: finds artists with typos, songs, own playlists, styles', async () => {
-    const plays = () => p.evaluate(() => calls.filter(c => c[1]?.path?.startsWith('/me/player/play') && c[1].body).map(c => c[1].body)), who = u => p.evaluate(u => u.map(x => [entity(+x.match(/\d+$/)[0])].map(e => [e.decorations.identity.name, e.decorations.creators[0].entity.decorations.identity.name])[0]), u)
-    const ask = async t => { const n = (await plays()).length; await p.fill('.dj form input', t); await p.click('.dj form button'); await p.waitForFunction(n => calls.filter(c => c[1]?.path?.startsWith('/me/player/play') && c[1].body).length > n, n); return (await plays()).at(-1) }
+    const plays = () => p.evaluate(() => calls.filter(c => c[1]?.cmd?.uri || c[1]?.path?.startsWith('/me/player/play') && c[1].body).map(c => c[1].body ?? { context_uri: c[1].cmd.uri })), who = u => p.evaluate(u => u.map(x => [entity(+x.match(/\d+$/)[0])].map(e => [e.decorations.identity.name, e.decorations.creators[0].entity.decorations.identity.name])[0]), u)
+    const ask = async t => { const n = (await plays()).length; await p.fill('.dj form input', t); await p.click('.dj form button'); await p.waitForFunction(n => calls.filter(c => c[1]?.cmd?.uri || c[1]?.path?.startsWith('/me/player/play') && c[1].body).length > n, n); return (await plays()).at(-1) }
     assert((await who((await ask('Play some glas tram songs please')).uris)).every(x => x[1] === 'Glass Tram'))
     assert.deepEqual((await who((await ask('second winter by Glass Tram')).uris))[0], ['Second Winter', 'Glass Tram'])
     assert.equal((await ask('kitchen loud')).context_uri, 'spotify:playlist:p1'); await p.waitForSelector('text=Or did you mean'); await shot(p, 'dj-ask')
-    const n = (await plays()).length; await p.click('.dj .bar:has-text("Or did you mean") button'); await p.waitForFunction(n => calls.filter(c => c[1]?.path?.startsWith('/me/player/play') && c[1].body).length > n, n)
+    const n = (await plays()).length; await p.click('.dj .bar:has-text("Or did you mean") button'); await p.waitForFunction(n => calls.filter(c => c[1]?.cmd?.uri || c[1]?.path?.startsWith('/me/player/play') && c[1].body).length > n, n)
     assert.deepEqual(await p.evaluate(async () => { const { ask, style, alike } = await import('./find.js'); return [ask('Hey DJ, can you play Bohemian Rhapsody - Queen'), ask('Soita Haloo Helsinki!'), style('90s rock').filter, style('calm rock').filter, style('the 1975').mood, alike('the weeknd', 'the weekend') > .85, ask('music')] }), ['bohemian rhapsody by queen', 'haloo helsinki', 'genre:"rock" year:1990-1999', '', false, true, 'music'])
     await p.click('text=Stop the DJ')
   })
@@ -658,6 +671,6 @@ function fake() {
     await player({ type: 'engine', state: 'running' }); await player({ type: 'engine', state: 'stopped', message: 'Soloist quit (code 1).' })
     await q.waitForSelector('text=Restarting it'); await q.waitForFunction(() => calls.filter(c => c[0] === 'player_start').length === 2); assert.deepEqual(await starts(), [true, false])
   })
-  await more
+  await Promise.all([more, radio, ignored])
   await browser.close(); server.close()
 })()

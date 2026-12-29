@@ -208,9 +208,9 @@ impl Limiter {
         let look = (rate / 200.) as usize;
         Self { rate, look, wait: VecDeque::from(vec![[0.; 2]; look - 1]), lows: VecDeque::new(), recent: VecDeque::from(vec![1.; look]), sum: look as f64, gain: 1., n: 0 }
     }
-    fn run(&mut self, frame: [f64; 2]) -> [f64; 2] {
+    fn run(&mut self, frame: [f64; 2], ceiling: f64) -> [f64; 2] {
         self.wait.push_back(frame);
-        let most = (CEILING / frame[0].abs().max(frame[1].abs()).max(1e-9)).min(1.);
+        let most = (ceiling / frame[0].abs().max(frame[1].abs()).max(1e-9)).min(1.);
         // The lowest gain needed by any waiting frame.
         while self.lows.back().is_some_and(|l| l.1 >= most) {
             self.lows.pop_back();
@@ -262,6 +262,8 @@ impl Filter {
                 self.tune();
                 self.level = self.even_level();
             }
+            // With every band at 0 the song passes bit for bit, its loudest peaks too.
+            let ceiling = if new == [0.; 10] && !moving { 1. } else { CEILING };
             let steps = block.len().div_ceil(STEP * 2) as f64;
             for (n, part) in block.chunks_mut(STEP * 2).enumerate() {
                 let (at, frames) = (n as f64 / steps, (part.len() / 2) as f64);
@@ -272,7 +274,7 @@ impl Filter {
                 for (i, frame) in part.chunks_mut(2).enumerate() {
                     let level = from + (self.level - from) * (at + (i + 1) as f64 / frames / steps);
                     let wet: [f64; 2] = std::array::from_fn(|side| self.bands.iter_mut().fold(frame[side] as f64, |x, b| b.run(side, x)) * level);
-                    for (s, y) in frame.iter_mut().zip(self.limiter.run(wet)) {
+                    for (s, y) in frame.iter_mut().zip(self.limiter.run(wet, ceiling)) {
                         *s = y.clamp(-1., 1.) as f32;
                     }
                 }
@@ -670,6 +672,15 @@ mod tests {
         let mut boost = [0.; 10];
         boost[1] = 6.;
         assert!((change(boost, 64.) - change(boost, 4000.) - 6.).abs() < 0.3);
+    }
+
+    #[test]
+    fn flat_changes_nothing() {
+        let loud = tone(997., 1.);
+        let (mut f, mut s) = (Filter::new(RATE), loud.clone());
+        f.process(&mut s, &[0.; 10]);
+        let late = (f.limiter.look - 1) * 2;
+        assert!(s[late..] == loud[..loud.len() - late]);
     }
 
     #[test]

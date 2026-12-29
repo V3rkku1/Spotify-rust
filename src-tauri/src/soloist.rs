@@ -73,6 +73,12 @@ impl Settings {
 
 type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 
+/// The way to the page, and what was said before it could listen. None once it does.
+struct Page {
+    tell: Emit,
+    missed: StdMutex<Option<Vec<Value>>>,
+}
+
 struct Running {
     tx: mpsc::UnboundedSender<Value>,
     task: JoinHandle<()>,
@@ -84,6 +90,7 @@ struct Running {
 pub struct Soloist {
     data: PathBuf,
     emit: Emit,
+    page: Arc<Page>,
     running: Mutex<Option<Running>>,
     pub eq: Arc<crate::eq::Control>,
 }
@@ -103,8 +110,30 @@ fn command(exe: &Path) -> Command {
 }
 
 impl Soloist {
-    pub fn new(data: PathBuf, emit: Emit) -> Self {
-        Self { data, emit, running: Default::default(), eq: Default::default() }
+    /// `early`: the player starts before the page has loaded, so keep its events until `catch_up`.
+    pub fn new(data: PathBuf, tell: Emit, early: bool) -> Self {
+        let page = Arc::new(Page { tell, missed: StdMutex::new(early.then(Vec::new)) });
+        let to = page.clone();
+        let emit: Emit = Arc::new(move |e| match to.missed.lock().unwrap().as_mut() {
+            Some(missed) => missed.push(e),
+            None => (to.tell)(e),
+        });
+        Self { data, emit, page, running: Default::default(), eq: Default::default() }
+    }
+
+    /// The page listens now: tell it what it missed. True if the player was started early, so it needs no other start.
+    pub fn catch_up(&self) -> bool {
+        // Held while telling, so newer events can't overtake.
+        let mut missed = self.page.missed.lock().unwrap();
+        let early = missed.is_some();
+        missed.take().into_iter().flatten().for_each(|e| (self.page.tell)(e));
+        early
+    }
+
+    pub async fn start_early(&self, s: &Settings) {
+        if let Err(e) = self.start(s).await {
+            (self.emit)(json!({"type": "engine", "state": "stopped", "message": e}));
+        }
     }
 
     /// Downloads the current Soloist from Spotify and returns the program. The old one plays on until the new one is here.
@@ -308,12 +337,12 @@ async fn run(mut child: Child, port: PathBuf, mut rx: mpsc::UnboundedReceiver<Va
 /// Ok when we were asked to stop, Err when the connection failed.
 async fn bridge(port_file: &Path, rx: &mut mpsc::UnboundedReceiver<Value>, emit: &Emit) -> Result<(), String> {
     let mut port = None;
-    for _ in 0..150 {
+    for _ in 0..750 {
         port = std::fs::read_to_string(port_file).ok().and_then(|p| p.trim().parse::<u16>().ok());
         if port.is_some() || rx.is_closed() {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
     if rx.is_closed() {
         return Ok(());
@@ -353,7 +382,7 @@ mod tests {
 
     fn player(data: PathBuf) -> (Soloist, mpsc::UnboundedReceiver<Value>) {
         let (tx, rx) = mpsc::unbounded_channel();
-        (Soloist::new(data, Arc::new(move |v| drop(tx.send(v)))), rx)
+        (Soloist::new(data, Arc::new(move |v| drop(tx.send(v))), false), rx)
     }
 
     #[tokio::test]
@@ -384,6 +413,22 @@ mod tests {
         rx.recv().await.unwrap();
         assert!(rx.recv().await.unwrap()["message"].as_str().unwrap().contains("--initial-volume 17"));
         assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().volume, None); // settings from older versions
+    }
+
+    #[tokio::test]
+    async fn an_early_start_waits_for_the_page() {
+        let (s, data) = fake("early", "exit 10");
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let p = Soloist::new(data, Arc::new(move |v| drop(tx.send(v))), true);
+        p.start_early(&s).await;
+        p.running.lock().await.take().unwrap().task.await.unwrap();
+        assert!(rx.try_recv().is_err(), "nobody listens yet");
+        assert!(p.catch_up());
+        assert_eq!(rx.try_recv().unwrap()["state"], "starting");
+        assert_eq!(rx.try_recv().unwrap()["state"], "stopped");
+        assert!(!p.catch_up(), "from now on a start is a start");
+        p.start_early(&Settings { soloist: None, ..s }).await;
+        assert_eq!(rx.try_recv().unwrap()["message"], "Soloist isn't set up yet.");
     }
 
     #[test]
@@ -417,7 +462,7 @@ mod tests {
 #[tokio::test]
 async fn downloads_the_real_player() {
     let dir = std::env::temp_dir().join(format!("kaiku-download-{}", std::process::id()));
-    let p = Soloist::new(dir.join("data"), Arc::new(|_| {}));
+    let p = Soloist::new(dir.join("data"), Arc::new(|_| {}), false);
     // Twice: renewing replaces the files already there.
     for _ in 0..2 {
         assert!(p.download().await.unwrap().is_file());

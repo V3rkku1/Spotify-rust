@@ -24,6 +24,7 @@ let launching = false
 export async function startEngine(fresh = false) {
   clearTimeout(again); launching = true; engine.message = ''; changed()
   try {
+    await heard // at launch the answer is what the player already said
     await invoke('player_start', { fresh })
     // The old player's goodbye may arrive before the new one's first event.
     if (engine.state === 'stopped' && !engine.message) engine.state = 'starting'
@@ -46,7 +47,7 @@ function recover(ran) {
   return (ran || tries > 0) && tries < 3 && (start([2, 10, 30][tries++] * 1000), true)
 }
 
-listen('player', ({ payload: e }) => {
+const heard = listen('player', ({ payload: e }) => {
   switch (e.type) {
     case 'engine':
       const ran = engine.state === 'running'
@@ -97,10 +98,29 @@ listen('player', ({ payload: e }) => {
 /** Soloist announces only the next ten songs. The rest of what was known stays until the whole queue, asked for here, arrives. */
 let whole
 function takeQueue(q) {
-  if (q.length !== 10) return void (S.queue = q)
+  if (goesOn(q)) after = []
+  if (!S.local || q.length !== 10) return void (S.queue = [...q, ...after])
   const last = S.queue.findIndex(t => t.uri === q[9].uri), ten = q.map(t => t.uri).join()
   S.queue = [...q, ...last < 0 ? [] : S.queue.slice(last + 1)]
   if (whole !== ten) { whole = ten; send({ command: 'get_queue' }).catch(() => {}) }
+}
+
+/** Similar songs for when Spotify adds none. Each joins its queue only near the end of the song before: a new list would start that song over, and a long queue would outlive a change of mind. */
+let after = [], fed
+/** Whether Spotify has something of its own to play next, not only what was added here. */
+export const goesOn = (q = S.queue) => q.some(t => t.source !== 'queue' && t.uri !== S.item?.uri && t.uri !== fed && !after.includes(t))
+export function goOn(songs) {
+  if (goesOn()) return
+  after = songs; S.queue = [...S.queue, ...after]; changed()
+}
+/** Nothing but these songs is left to play. */
+const onlyAfter = () => after.length > 0 && S.queue.every(t => after.includes(t) || t.uri === S.item?.uri)
+function feed() {
+  // A hidden window looks only once a minute.
+  if (S.repeat !== 'off' || S.item.dur - position() > (document.hidden ? 75e3 : 20e3) || !onlyAfter()) return
+  const songs = after, rest = after = songs.slice(1)
+  fed = songs[0].uri
+  api('POST', `/me/player/queue?uri=${encodeURIComponent(fed)}`).catch(() => { if (after === rest) after = songs })
 }
 
 // ---- other devices
@@ -149,13 +169,13 @@ function keepPlayed() {
 /** Remembers the song and place, so Play goes on from there after a restart. */
 const keepPlace = () => { keepPlayed(); if (S.item && signedIn) try { localStorage.last = JSON.stringify({ item: S.item, context: S.context, pos: position(), shuffle: S.shuffle, repeat: S.repeat }) } catch {} }
 addEventListener('playing', keepPlace)
-setInterval(() => { if (S.playing) keepPlace() }, 5000)
+setInterval(() => { if (S.playing && S.item) { keepPlace(); feed() } }, 5000)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll() })
 
 export async function loadQueue() {
   if (S.local) return send({ command: 'get_queue' })
   const q = await api('GET', '/me/player/queue')
-  S.queue = (q?.queue ?? []).map(norm) // no answer when nothing plays anywhere
+  takeQueue((q?.queue ?? []).map(norm)) // no answer when nothing plays anywhere
 }
 
 export const devices = async () => (await api('GET', '/me/player/devices')).devices
@@ -203,6 +223,14 @@ async function start(body) {
 const idle = () => !S.local && !S.device && S.item
 const soon = () => { if (!S.local) setTimeout(poll, 600) }
 
+const DIRECT = /^spotify:(track|episode|album|playlist):/
+/** Starts on this computer without the detour through Spotify's servers. False if the player didn't react. */
+async function direct(uri) {
+  const { at, item } = S
+  try { await send({ command: 'play', uri }) } catch { return false }
+  return until(() => S.at !== at || S.item !== item, 4e3)
+}
+
 /** play({context, offset}) for albums and playlists; play({uris}) for loose tracks. With both, the songs play if Spotify refuses the context. */
 let asked = 0
 let wished = {} // shuffle and repeat chosen while nothing plays anywhere: used at the next start
@@ -210,10 +238,13 @@ export const latest = () => asked
 export async function play({ context, offset, uris, shuffle, from }) {
   const mine = ++asked, { repeat, ...wish } = S.local || S.device ? {} : wished, to = await target()
   if (mine !== asked) return // something else was picked while the player started
-  wished = {}
+  wished = {}; after = []
   shuffle ??= wish.shuffle
-  if (shuffle != null) await api('PUT', `/me/player/shuffle?state=${shuffle}${to.replace('?', '&')}`).catch(() => {})
+  if (S.local) { if (shuffle != null && shuffle !== S.shuffle) await send({ command: 'set_shuffle', enabled: shuffle }) }
+  else if (shuffle != null) await api('PUT', `/me/player/shuffle?state=${shuffle}${to.replace('?', '&')}`).catch(() => {})
   const at = from && { position_ms: Math.round(from) }, songs = () => start({ uris: uris.slice(0, 100), ...at })
+  const one = context ? !offset && context : uris.length === 1 && uris[0]
+  if (S.local && !from && DIRECT.test(one) && await direct(one) || mine !== asked) return
   if (!context) await songs()
   else try { await start({ context_uri: context, ...offset && { offset }, ...at }) } catch (e) { if (!uris || gone(e) || ![400, 404].includes(e?.status)) throw e; await songs() }
   if (repeat) await api('PUT', `/me/player/repeat?state=${repeat}`).catch(() => {})
@@ -250,6 +281,7 @@ export async function toggle() {
   soon()
 }
 export async function skip(dir) {
+  if (dir === 'next' && onlyAfter()) return play({ uris: after.map(t => t.uri), shuffle: false })
   // Nothing is active, as after a restart: there's no next song until this one plays.
   if (idle()) { await toggle(); await until(() => S.local || S.device, 8e3) }
   // The first press goes to the start of the song. Soloist does that by itself.

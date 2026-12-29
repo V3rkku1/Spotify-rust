@@ -9,7 +9,7 @@ A Windows music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 - **Play** on this computer (up to lossless) or on any Spotify Connect device; switch devices, queue, shuffle, repeat, seek, volume, volume levelling, exclusive output, one switch for the best sound
 - **Library**: playlists, liked songs, albums, artists, podcasts, saved episodes, audiobooks
 - **Playlists**: create, edit, cover image, reorder by dragging, add, remove, delete, filter, sort. Smart shuffle mixes in songs that fit, and Kaiku asks before adding a song twice
-- **More like this**: a song played from search goes on with similar music, not the other results. Spotify picks it, or Kaiku by genre and years when Spotify doesn't
+- **More like this**: a song played from search goes on with similar music, not the other results. Spotify picks it, or Kaiku by genre and years when Spotify doesn't. The song that plays is never interrupted for it
 - **Select several songs** with Ctrl, Shift or Ctrl + A, then play, queue, add, save or remove them together
 - **What's new**: the last 3 months of releases by the artists you follow, checked twice a day at most (the first 150 artists)
 - **Sidebar**: right-click to pin, sort by recently played or A to Z
@@ -38,6 +38,10 @@ Steps 2 and 3 are only for sound on this computer. Skip them to control other de
 
 Soloist builds stop working after 90 days, so Kaiku replaces its copy after 60. If the player crashes, Kaiku restarts it up to 3 times. Spotify sign-in lasts 6 months. Windows on ARM has no Soloist build.
 
+### The best sound
+
+Settings, Sound, **Best sound** turns off volume levelling, so songs reach Windows as they were mastered, up to lossless. Other apps, the equalizer and the fade still work. Most songs on Spotify are 44.1 kHz. If your speakers are set to another rate, Windows converts it: choose 44100 Hz in Windows' sound settings to avoid that. **Exclusive audio output** skips Windows' mixing altogether, but silences other apps and turns the equalizer and the fade off.
+
 ## What Spotify doesn't let other apps do
 
 Its own lyrics and AI DJ, downloads, Discover Weekly and other made-for-you mixes, radio, Jam, friend activity, music videos and true crossfade (two songs at once) have no public API.
@@ -58,7 +62,7 @@ Every push tests the app on Windows. A push to `main` also puts the setup file i
 
 ### How the equalizer works
 
-Soloist has no equalizer and plays straight to Windows. While the equalizer or the fade is on, Kaiku turns Soloist's own output down to -80 dB in Windows' volume mixer, records only Soloist's sound from Windows, filters it and plays it. That adds about 40 ms. Nothing is saved, and other apps aren't recorded. If the recorded sound is louder than turned-down sound can be, Kaiku stays silent, so a mistake can't become a loud burst. It needs Windows 10 version 2004 or newer.
+Soloist has no equalizer and plays straight to Windows. While the equalizer or the fade is on, Kaiku turns Soloist's own output down to -80 dB in Windows' volume mixer, records only Soloist's sound from Windows, filters it and plays it. That adds about 40 ms. With every band at 0 the filter changes nothing. Nothing is saved, and other apps aren't recorded. If the recorded sound is louder than turned-down sound can be, Kaiku stays silent, so a mistake can't become a loud burst. It needs Windows 10 version 2004 or newer.
 
 `cargo test -- --ignored live_sound` checks it on a real or virtual sound device; CI does this on every push.
 

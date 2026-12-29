@@ -76,6 +76,10 @@ async fn ready(p: &Soloist, cfg: &Config, fresh: bool) -> Result<Settings, Strin
 
 #[tauri::command]
 async fn player_start(p: State<'_, Soloist>, cfg: State<'_, Config>, fresh: bool) -> Result<(), String> {
+    // At launch it's already on its way.
+    if p.catch_up() && !fresh {
+        return Ok(());
+    }
     p.start(&ready(&p, &cfg, fresh).await?).await
 }
 
@@ -417,6 +421,8 @@ fn main() {
             let file = dir.join("settings.json");
             let now: Settings = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
             let (eq, fade) = (now.eq, now.fade);
+            // An old one is replaced first, and the page shows how far that is.
+            let early = now.key && !now.stale() && now.exe().is_some();
             // Again at every start, because Spotify's updates can make its shortcuts anew.
             if now.stand_in {
                 std::thread::spawn(|| stand_in::set(true));
@@ -426,10 +432,15 @@ fn main() {
             let h = app.handle().clone();
             tauri::async_runtime::spawn(async move { h.state::<Spotify>().warm().await });
             let h = app.handle().clone();
-            let player = Soloist::new(dir.join("soloist"), Arc::new(move |v| drop(h.emit("player", v))));
+            let player = Soloist::new(dir.join("soloist"), Arc::new(move |v| drop(h.emit("player", v))), early);
             player.eq.set(eq);
             player.eq.set_fade(fade);
             app.manage(player);
+            // It needs seconds to connect, and so does the page to load. Side by side, music is ready sooner.
+            if early {
+                let h = app.handle().clone();
+                tauri::async_runtime::spawn(async move { h.state::<Soloist>().start_early(&h.state::<Config>().get()).await });
+            }
             // The slowest part, so only what the page needs comes before it. After a restart, the tray icon alone held it up by half a second.
             let w = tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?.build()?;
             #[cfg(not(target_os = "linux"))]

@@ -4,7 +4,7 @@ import { lyricsPage, lyricsCard } from './lyrics.js'
 import { DEFAULTS, clean, prefs, look, loadTheme, themePage, turnPage, fly, morph, morphs, gallery, everyday, slide, list, opt, group, flip, choose } from './theme.js'
 import { djPage, djName, mix, find } from './dj.js'
 import { once } from './find.js'
-import { S, engine, play, playNext, current, queueAdd, toggle, skip, seek, volume, like, mute, position, until, latest, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices, played } from './player.js'
+import { S, engine, play, playNext, current, queueAdd, toggle, skip, seek, volume, like, mute, position, until, latest, startEngine, rememberVolume, expired, setSignedIn, loadQueue, devices, played, goesOn, goOn } from './player.js'
 
 let me = {}
 const page = $('#page')
@@ -594,20 +594,16 @@ async function similar(t) {
   const [own, others] = await Promise.all([songs(`artist:"${a.name.replaceAll('"', '')}"`, ...genres.length ? [0] : [0, 10, 20]),
     Promise.all(genres.slice(0, 2).map(g => songs(`genre:"${g}"${year ? ` year:${year - 5}-${year + 5}` : ''}`, 0, 10))).then(r => mix(r.flat()))])
   const fits = list => once(list).filter(x => x.uri !== t.uri && x.name !== t.name), mine = fits(own)
-  return [...new Set((others.length ? fits(others).flatMap((x, i) => i % 3 === 2 && mine.length ? [x, mine.shift()] : [x]) : mine).map(x => x.uri))]
+  return [...new Map((others.length ? fits(others).flatMap((x, i) => i % 3 === 2 && mine.length ? [x, mine.shift()] : [x]) : mine).map(x => [x.uri, norm(x)])).values()]
 }
-let goesOn = true // Spotify adds similar songs after a single one, unless the account or device has that off
+/** Spotify adds similar songs after a single one, unless the account or device has that off. Then Kaiku does. */
 async function playLike(t) {
-  const more = async () => [t.uri, ...await similar(t).catch(() => [])]
-  if (!goesOn) return play({ uris: await more(), shuffle: false })
   S.queue = []
-  await play({ uris: [t.uri], shuffle: false })
-  const mine = latest(), still = () => mine === latest() && S.playing && S.item?.uri === t.uri
-  if (!await until(still, 8e3) || await until(() => !still() || S.queue.some(q => q.uri !== t.uri && q.source !== 'queue'), 3e3)) return
-  const uris = await more()
-  if (!still() || uris.length < 2) return
-  goesOn = false
-  await play({ uris, shuffle: false, from: position() })
+  const going = play({ uris: [t.uri], shuffle: false }), mine = latest()
+  await going
+  if (await until(() => mine !== latest() || goesOn(), 3e3)) return
+  const songs = await similar(t).catch(() => [])
+  if (mine === latest()) goOn(songs)
 }
 /** Up to 75 of the playlist's songs, with one that fits after every three: same artists, or their genres. */
 async function smartShuffle(path) {
@@ -747,12 +743,12 @@ PAGES.settings = async to => {
   const s = await invoke('status')
   let { normalization, exclusive } = s
   const options = act(() => {
-    level.value = normalization; alone.checked = exclusive; best.checked = exclusive && normalization === 'off'
+    level.value = normalization; alone.checked = exclusive; best.checked = normalization === 'off'
     return invoke('player_options', { normalization, exclusive })
   })
   const level = choose({ auto: 'Don’t change', off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' }, normalization, v => { normalization = v; options() })
   const alone = flip(exclusive, on => { exclusive = on; options() })
-  const best = flip(exclusive && normalization === 'off', on => { exclusive = on; if (on) normalization = 'off'; options() })
+  const best = flip(normalization === 'off', on => { normalization = on ? 'off' : 'auto'; options() })
   const fadeOut = h('output'), fade = h('input', { type: 'range', min: 0, max: 12, value: s.fade, ariaLabel: 'Fade between songs', onchange: act(() => invoke('set_fade', { secs: +fade.value })), oninput: () => { fadeOut.textContent = +fade.value ? fade.value + ' s' : 'Off'; fade.style.setProperty('--fill', fade.value / .12 + '%') } })
   fade.oninput()
   const state = h('small'), dot = h('i.dot'), fix = h('button.quiet', { onclick: act(setup) })
@@ -787,11 +783,11 @@ PAGES.settings = async to => {
   const sections = [
     group('sound', 'Sound',
       h('.opt', null, h('span', null, 'Sound on this computer', dot, state), h('span.bar', null, s.key && button('Restart player', async () => { await startEngine(); toast('Player restarted') }), fix)),
-      opt('Best sound', 'Straight to your speakers: no mixing by Windows, no levelling, no equalizer, no fade. Other apps go silent while music plays', best),
+      opt('Best sound', 'No levelling: songs sound the way they were mastered, up to lossless. Other apps, the equalizer and the fade still work', best),
       s.eq_ready && opt('Equalizer', s.exclusive ? 'No effect while exclusive audio output is on' : 'Pick a preset, or make your own', h('span.bar', null, preset, button('Adjust', equalizer), power)),
       s.eq_ready && opt('Fade between songs', s.exclusive ? 'No effect while exclusive audio output is on' : 'Each song fades out, and the next one fades in', h('span.bar', null, fade, fadeOut)),
       opt('Volume levelling', 'Plays every track at a similar loudness', level),
-      opt('Exclusive audio output', 'Other apps go silent while music plays. The equalizer and the fade have no effect', alone)),
+      opt('Exclusive audio output', 'Skips Windows’ own mixing. Other apps go silent while music plays, and the equalizer and the fade have no effect', alone)),
     group('look', 'Look', everyday()),
     group('layout', 'Layout', opt('Show the now playing panel', 'On the right in wide windows', flip(!document.body.classList.contains('solo'), on => panel(!on))), opt('Shrink the library to icons', null, flip(document.body.classList.contains('rail'), fold)),
       list('Home, DJ and stats', 'layout'), list('Player', 'dock'), slide('Cover size', 'cards', ' px'), slide('Sidebar width', 'sidewidth', ' px'), slide('Now playing width', 'panelwidth', ' px'), opt('Hide parts', 'Choose what the sidebar, player and Home show', button('Choose', () => { location.hash = '#/theme/layout' }))),
