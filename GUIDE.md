@@ -23,7 +23,7 @@ A Windows music player for Spotify Premium, written in Rust (Tauri 2) with a pla
 - **Picks up where you left off**: volume, song, position, shuffle and repeat are kept between starts
 - Tips on every icon button with its keyboard shortcut, `?` for all shortcuts, Ctrl+F to find a song in a list, and Undo after removing songs, hearts or playlists
 - Side panels you can drag wider, narrower or hide, full-screen player, a screensaver with the cover and the time, tray icon that keeps music playing, a gaming mode that rests while a game fills the screen and gives you music keys inside it, a switch to start with Windows, and one that makes your Spotify shortcuts open Kaiku
-- Sleep timer, always-on-top mini player, media keys, play and skip buttons on the taskbar preview, keyboard shortcuts
+- Sleep timer, always-on-top mini player, media keys, play and skip buttons on the taskbar preview, the song in Windows' own media controls, keyboard shortcuts
 - Updates itself: a button appears when a new version is out
 
 ## Setup (once)

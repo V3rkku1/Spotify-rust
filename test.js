@@ -204,6 +204,12 @@ function fake() {
     await p.evaluate(() => fire('media', 'MediaPlayPause')); await p.waitForFunction(() => calls.findLast(c => c[0] === 'taskbar_playing')[1].on === true); const n = (await shown()).length
     await p.evaluate(() => { for (let i = 0; i < 5; i++) fire('player', { type: 'playback_changed', status: 'playing' }) }); assert.equal((await shown()).length, n)
   })
+  await test('Windows gets the song, its length and where it is', async () => {
+    const last = () => p.evaluate(() => calls.findLast(c => c[0] === 'now_playing')[1]), got = await last()
+    assert(got.song.title && got.song.artist && got.song.cover && got.on === true && got.dur > 1000, JSON.stringify(got))
+    const n = await p.evaluate(() => { const n = calls.length; for (let i = 0; i < 5; i++) fire('player', { type: 'playback_changed', status: 'playing' }); return calls.slice(n).filter(c => c[0] === 'now_playing').length }); assert.equal(n, 0)
+    await p.evaluate(() => fire('player', { type: 'position_sync', position: { position_ms: 61e3, timestamp_ms: Date.now(), speed: 1 } })); assert((await last()).pos >= 61e3)
+  })
   await test('events do not rebuild covers', async () => {
     await p.evaluate(() => { window.kept = [...document.querySelectorAll('#art img, #thumb img, #upnext img')]; for (let i = 0; i < 5; i++) fire('player', { type: 'playback_changed', status: 'playing' }) })
     assert(await p.evaluate(() => kept.length === 6 && kept.every(i => i.isConnected)))

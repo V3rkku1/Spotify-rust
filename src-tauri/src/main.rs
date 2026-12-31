@@ -3,6 +3,7 @@ mod autostart;
 mod eq;
 mod game;
 mod lyrics;
+mod media;
 mod soloist;
 mod spotify;
 mod stand_in;
@@ -221,6 +222,17 @@ fn taskbar_playing(win: WebviewWindow, on: bool) {
     }
     #[cfg(not(windows))]
     let _ = (win, on);
+}
+
+/// The song for Windows' media controls.
+#[tauri::command]
+fn now_playing(song: Option<media::Song>, on: bool, pos: i64, dur: i64) {
+    #[cfg(windows)]
+    if let Err(e) = media::show(song, on, pos, dur) {
+        eprintln!("media controls: {e}");
+    }
+    #[cfg(not(windows))]
+    let _ = (song, on, pos, dur);
 }
 
 #[cfg(test)]
@@ -449,6 +461,10 @@ fn main() {
             {
                 let h = app.handle().clone();
                 taskbar::attach(w.hwnd()?.0 as isize, move |key| drop(h.emit("media", key)));
+                let h = app.handle().clone();
+                if let Err(e) = media::attach(w.hwnd()?.0 as isize, move |key| drop(h.emit("media", key))) {
+                    eprintln!("media controls: {e}");
+                }
             }
             // Should the page fail to load, an odd window beats none.
             tauri::async_runtime::spawn(async move {
@@ -482,7 +498,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_autostart, set_stand_in, set_game, save_volume, set_eq, set_fade, eq_levels, ready_to_show, save_theme, copied_id, taskbar_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
+            status, login, logout, api, player_start, player_send, player_key, player_options, set_tray, set_autostart, set_stand_in, set_game, save_volume, set_eq, set_fade, eq_levels, ready_to_show, save_theme, copied_id, taskbar_playing, now_playing, lyrics::lyrics, open_spotify, mini, update_check, update_install
         ])
         .build(tauri::generate_context!())
         .expect("Kaiku failed to start")

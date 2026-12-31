@@ -406,6 +406,8 @@ export function draw() {
   $('#quality').textContent = S.local && q && q.tier !== 'unknown' ? { low: 'Low', normal: 'Normal', high: 'High', very_high: 'Very high', lossless: `Lossless${q.source_bit_depth ? ` ${q.source_bit_depth}-bit` : ''}` }[q.tier] ?? '' : ''
   put('#play', S.playing ? 'pause' : 'play', true); $('#play').ariaLabel = S.playing ? 'Pause' : 'Play'
   once('taskbar', !!S.playing, () => (document.body.classList.toggle('going', !!S.playing), invoke('taskbar_playing', { on: !!S.playing }).catch(() => {})))
+  // Windows counts on from the position it was last told, so it only needs to hear about jumps.
+  once('media', JSON.stringify([t?.uri, t?.name, src, !!S.playing, S.at]), () => invoke('now_playing', { song: t ? { title: t.name, artist: t.artists.map(a => a.name).join(', '), album: t.album?.name ?? '', cover: src ?? null } : null, on: !!S.playing, pos: Math.round(position()), dur: Math.round(t?.dur || 0) }).catch(() => {}))
   put('#shuffle', 'shuffle', false, S.shuffle); $('#shuffle').ariaPressed = S.shuffle; $('#shuffle').ariaLabel = `Shuffle: ${S.shuffle ? 'on' : 'off'}`
   put('#repeat', S.repeat === 'track' ? 'one' : 'repeat', false, S.repeat !== 'off'); $('#repeat').ariaLabel = `Repeat: ${{ off: 'off', context: 'all', track: 'this song' }[S.repeat]}`
   put('#like', 'heart', S.liked, S.liked); $('#like').ariaPressed = S.liked
